@@ -249,17 +249,16 @@ export async function POST(req: NextRequest) {
     const systemPrompt = `Format the worship song lyrics for ProPresenter 7. Identify the song groups and add a label for each group in bracket format, e.g. [Verse 1], [Verse 2], [Chorus], [Bridge], etc. Format each slide as 2 lines with NO blank line between the 2 lines, and 1 blank line (2 line breaks) between slides and between groups. Clean any copied formatting, chords, guitar tabs, or HTML characters.
 
 STRICT REMOVAL RULES:
-- REMOVE any [Intro], [Interlude], [Instrumental], or [Outro] that has NO sung lyrics/wordings (only chords, tabs, or instrumental cues). Only keep [Intro] if there are actual sung words in the intro.
+- REMOVE any [Intro], [Interlude], [Instrumental], or [Outro] that has NO sung lyrics/wordings. NEVER invent, guess, or duplicate lyrics into [Intro].
 - REMOVE all pastor notes, exhortations, worship leader notes, scripture readings, spoken intro cues, prayers, song title/artist headers, capo/key/BPM metadata, and band performance cues.
-- Output ONLY singable congregation lyrics with bracket labels from this whitelist (use # for sequence numbers only if used in the song):
+- Output ONLY the exact singable congregation lyrics provided, using bracket labels from this whitelist (use # for sequence numbers only if used in the song):
 
-[Intro] (ONLY if it has sung words)
 [Verse #]
 [Pre-Chorus #]
 [Chorus #]
 [Bridge #]
-[Interlude] or [Tag] (ONLY if it has sung words)
-[Outro] or [Ending] (ONLY if it has sung words)`;
+[Tag]
+[Outro] or [Ending]`;
 
     let finalPro7Text = deterministicClean;
 
@@ -267,7 +266,7 @@ STRICT REMOVAL RULES:
       const aiReply = await callOpenAI({
         model: 'gpt-4o-mini',
         systemPrompt,
-        userPrompt: `Song: ${title || existingSong?.title || 'Worship Song'}\nArtist: ${artist || existingSong?.artist || ''}\n\n${rawInput}`,
+        userPrompt: `Song: ${title || existingSong?.title || 'Worship Song'}\nArtist: ${artist || existingSong?.artist || ''}\n\n${deterministicClean || rawInput}`,
         temperature: 0.1,
         timeoutMs: 15000,
       });

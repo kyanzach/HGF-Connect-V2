@@ -1,3 +1,8 @@
+## [v2.106.4] — 2026-12-05
+### Fixed
+- **Prevent AI from Inventing `[Intro]` Slides (`app/api/worship/ai-clean-lyrics/route.ts`)**:
+  - Pass pre-cleaned `deterministicClean` text (with empty `[Intro]` and pastor/exhortation/worship leader notes already stripped) into `gpt-4o-mini` and forbid duplicating lyrics into `[Intro]`.
+
 ## [v2.106.3] — 2026-12-05
 ### Changed / Improved
 - **Reverted ProPresenter Copy to Single AI-Processed Button (`app/band/components/StageTopBar.tsx`, `app/band/page.tsx`, `app/api/worship/ai-clean-lyrics/route.ts`, `app/band/lib/propresenterExport.ts`)**:
