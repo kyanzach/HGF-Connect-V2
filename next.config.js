@@ -4,6 +4,7 @@ const { version } = require("./package.json");
 const nextConfig = {
   experimental: {
     proxyClientMaxBodySize: "500mb",
+    turbopackUseSystemTlsCerts: true,
   },
   // Expose version from package.json to all client components
   env: {

@@ -478,27 +478,31 @@ export default function BandStagePage() {
   const [isCopiedProPresenter, setIsCopiedProPresenter] = useState<boolean>(false);
   const [isCleaningProPresenter, setIsCleaningProPresenter] = useState<boolean>(false);
 
-  // 100% local, zero-API-cost, instant ProPresenter 7 lyrics formatter (2 lines/slide or 1 line/slide)
-  const handleCopyProPresenter = useCallback(async (_forceRefresh = false, linesPerSlide: 1 | 2 = 2) => {
+  // AI-processed 1-click ProPresenter 7 lyrics copy (caches cleaned lyrics on song)
+  const handleCopyProPresenter = useCallback(async (forceRefresh = false) => {
     const sourceSong = effectiveSong || currentSong;
     if (!sourceSong) return;
 
-    const rawFormatted = formatSongForProPresenter(sourceSong);
-    const formatted = formatProPresenterSlideLayout(rawFormatted, linesPerSlide);
-    if (!formatted) return;
+    setIsCleaningProPresenter(true);
+    try {
+      const { text } = await cleanSongWithAi(sourceSong, forceRefresh);
+      if (!text) return;
 
-    const success = await copyTextToClipboard(formatted);
-    if (success) {
-      setIsCopiedProPresenter(true);
-      setRefreshToast(`Copied for ProPresenter (${linesPerSlide === 1 ? '1 line / no spacing' : '2 lines / slide'})`);
-      setTimeout(() => setIsCopiedProPresenter(false), 2500);
-      setTimeout(() => setRefreshToast(null), 2500);
+      if (sourceSong.proPresenterLyrics !== text) {
+        updateSongInMemory({ ...sourceSong, proPresenterLyrics: text });
+      }
+
+      const success = await copyTextToClipboard(text);
+      if (success) {
+        setIsCopiedProPresenter(true);
+        setRefreshToast('Copied AI-cleaned lyrics for ProPresenter');
+        setTimeout(() => setIsCopiedProPresenter(false), 2500);
+        setTimeout(() => setRefreshToast(null), 2500);
+      }
+    } finally {
+      setIsCleaningProPresenter(false);
     }
-  }, [effectiveSong, currentSong]);
-
-  const handleReCleanProPresenter = useCallback((linesPerSlide: 1 | 2 = 2) => {
-    handleCopyProPresenter(true, linesPerSlide);
-  }, [handleCopyProPresenter]);
+  }, [effectiveSong, currentSong, updateSongInMemory]);
 
   // Login Gate Modal
   const [loginPrompt, setLoginPrompt] = useState<{
@@ -1935,11 +1939,10 @@ export default function BandStagePage() {
           onOpenAmbientPad={() => setIsAmbientPadOpen(true)}
           onToggleSidebar={() => setIsSidebarOpen(true)}
           onOpenInstallModal={() => setIsInstallModalOpen(true)}
-          onCopyProPresenter={(linesPerSlide = 2) => handleCopyProPresenter(false, linesPerSlide)}
+          onCopyProPresenter={() => handleCopyProPresenter(false)}
           isCopiedProPresenter={isCopiedProPresenter}
           isCleaningProPresenter={isCleaningProPresenter}
           hasSavedProPresenterLyrics={Boolean(currentSong?.proPresenterLyrics && currentSong.proPresenterLyrics.trim())}
-          onReCleanProPresenter={(linesPerSlide = 2) => handleReCleanProPresenter(linesPerSlide)}
           showStageTools={showStageTools}
           onToggleStageTools={() => setShowStageTools((prev) => !prev)}
         />

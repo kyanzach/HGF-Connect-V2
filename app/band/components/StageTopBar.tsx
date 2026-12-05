@@ -30,11 +30,10 @@ interface StageTopBarProps {
   onOpenAmbientPad: () => void;
   onToggleSidebar: () => void;
   onOpenInstallModal?: () => void;
-  onCopyProPresenter?: (linesPerSlide?: 1 | 2) => void;
+  onCopyProPresenter?: () => void;
   isCopiedProPresenter?: boolean;
   isCleaningProPresenter?: boolean;
   hasSavedProPresenterLyrics?: boolean;
-  onReCleanProPresenter?: (linesPerSlide?: 1 | 2) => void;
   showStageTools?: boolean;
   onToggleStageTools?: () => void;
 }
@@ -62,13 +61,11 @@ export const StageTopBar: React.FC<StageTopBarProps> = ({
   isCopiedProPresenter = false,
   isCleaningProPresenter = false,
   hasSavedProPresenterLyrics = false,
-  onReCleanProPresenter,
   showStageTools = false,
   onToggleStageTools,
 }) => {
   const [copiedLink, setCopiedLink] = React.useState(false);
   const [isUpdatingApp, setIsUpdatingApp] = React.useState(false);
-  const [showProMenu, setShowProMenu] = React.useState(false);
   const sortedSetlists = useMemo(() => sortSetlistsUpcomingFirst(setlists), [setlists]);
   const todayStr = useMemo(() => getTodayDateString(), []);
 
@@ -561,139 +558,62 @@ export const StageTopBar: React.FC<StageTopBarProps> = ({
             <span>Draw</span>
           </button>
           {onCopyProPresenter && (
-            <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
-              <button
-                type="button"
-                onClick={() => setShowProMenu((prev) => !prev)}
-                disabled={isCleaningProPresenter}
-                title="Copy formatted lyrics for ProPresenter 7 (2 lines or 1 line)"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '0 11px',
-                  height: '36px',
-                  borderRadius: '8px',
-                  background: isCleaningProPresenter
-                    ? 'rgba(78, 177, 203, 0.22)'
-                    : isCopiedProPresenter
-                    ? 'rgba(16, 185, 129, 0.2)'
-                    : hasSavedProPresenterLyrics
-                    ? 'rgba(56, 189, 248, 0.12)'
-                    : '#1e293b',
-                  border: `1px solid ${
-                    isCleaningProPresenter
-                      ? '#4EB1CB'
-                      : isCopiedProPresenter
-                      ? '#10b981'
-                      : hasSavedProPresenterLyrics
-                      ? '#38bdf8'
-                      : '#334155'
-                  }`,
-                  color: isCleaningProPresenter
+            <button
+              type="button"
+              onClick={onCopyProPresenter}
+              disabled={isCleaningProPresenter}
+              title="Clean with AI & copy formatted lyrics for ProPresenter 7"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '0 11px',
+                height: '36px',
+                borderRadius: '8px',
+                background: isCleaningProPresenter
+                  ? 'rgba(78, 177, 203, 0.22)'
+                  : isCopiedProPresenter
+                  ? 'rgba(16, 185, 129, 0.2)'
+                  : hasSavedProPresenterLyrics
+                  ? 'rgba(56, 189, 248, 0.12)'
+                  : '#1e293b',
+                border: `1px solid ${
+                  isCleaningProPresenter
                     ? '#4EB1CB'
                     : isCopiedProPresenter
                     ? '#10b981'
                     : hasSavedProPresenterLyrics
                     ? '#38bdf8'
-                    : '#f8fafc',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  cursor: isCleaningProPresenter ? 'wait' : 'pointer',
-                  whiteSpace: 'nowrap',
-                  transition: 'all 0.18s ease',
-                  opacity: isCleaningProPresenter ? 0.85 : 1,
-                }}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="9" y="9" width="13" height="13" rx="2" />
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                </svg>
-                <span>
-                  {isCleaningProPresenter
-                    ? 'Cleaning...'
-                    : isCopiedProPresenter
-                    ? 'Copied Pro7'
-                    : 'ProPresenter'}
-                </span>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-
-              {showProMenu && !isCleaningProPresenter && (
-                <>
-                  <div
-                    onClick={() => setShowProMenu(false)}
-                    style={{ position: 'fixed', inset: 0, zIndex: 190 }}
-                  />
-                  <div
-                    style={{
-                      position: 'fixed',
-                      top: 'calc(env(safe-area-inset-top, 0px) + 106px)',
-                      right: '68px',
-                      zIndex: 200,
-                      width: '220px',
-                      background: '#0f172a',
-                      border: '1px solid #334155',
-                      borderRadius: '11px',
-                      padding: '6px',
-                      boxShadow: '0 14px 36px rgba(0, 0, 0, 0.85)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '4px',
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowProMenu(false);
-                        onCopyProPresenter(2);
-                      }}
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '9px 10px',
-                        borderRadius: '7px',
-                        border: 'none',
-                        background: 'rgba(78, 177, 203, 0.14)',
-                        color: '#f8fafc',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '2px',
-                      }}
-                    >
-                      <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#4EB1CB' }}>2 Lines / Slide</span>
-                      <span style={{ fontSize: '10.5px', color: '#94a3b8' }}>Paired 2 lines with blank space</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowProMenu(false);
-                        onCopyProPresenter(1);
-                      }}
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '9px 10px',
-                        borderRadius: '7px',
-                        border: 'none',
-                        background: '#131c2e',
-                        color: '#f8fafc',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '2px',
-                      }}
-                    >
-                      <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#e2e8f0' }}>1 Line / Slide</span>
-                      <span style={{ fontSize: '10.5px', color: '#94a3b8' }}>Continuous lines, no spacing</span>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
+                    : '#334155'
+                }`,
+                color: isCleaningProPresenter
+                  ? '#4EB1CB'
+                  : isCopiedProPresenter
+                  ? '#10b981'
+                  : hasSavedProPresenterLyrics
+                  ? '#38bdf8'
+                  : '#f8fafc',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: isCleaningProPresenter ? 'wait' : 'pointer',
+                whiteSpace: 'nowrap',
+                transition: 'all 0.18s ease',
+                opacity: isCleaningProPresenter ? 0.85 : 1,
+                flexShrink: 0,
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>
+                {isCleaningProPresenter
+                  ? 'Cleaning...'
+                  : isCopiedProPresenter
+                  ? 'Copied Pro7'
+                  : 'ProPresenter'}
+              </span>
+            </button>
           )}
         </div>
       </div>

@@ -48,13 +48,30 @@ function isChordLine(l: string): boolean {
   return words.length > 0 && words.every(isChordToken);
 }
 
+function isNonLyricNoteHeader(l: string): boolean {
+  const cleaned = l.trim().replace(/^[\[\(\s]+|[\]\):\s]+$/g, '').trim();
+  if (!cleaned) return false;
+  return /^(?:exhortation|pastor(?:'?s)?(?:\s+notes?|\s+cues?|\s+message)?|worship\s+leader(?:'?s)?(?:\s+space|\s+notes?|\s+cues?|\s+exhortation)?|leader(?:'?s)?\s+notes?|wl\s+notes?|notes?|spoken(?:\s+intro|\s+word|\s+outro)?|scripture(?:\s+reading)?|bible\s+reading|prayer|opening\s+prayer|closing\s+prayer|call\s+to\s+worship|welcome|intro\s+cues?|intro\s+notes?|stage\s+notes?|band\s+notes?|md\s+notes?|transition(?:\s+notes?)?|announcements?)$/i.test(
+    cleaned
+  );
+}
+
+function isNonLyricNoteLine(l: string): boolean {
+  const trimmed = l.trim();
+  if (!trimmed) return false;
+  return /^(?:exhortation|pastor(?:'?s)?(?:\s+notes?)?|worship\s+leader(?:'?s)?(?:\s+notes?)?|leader(?:'?s)?\s+notes?|wl\s+notes?|notes?|spoken|scripture(?:\s+reading)?|prayer|call\s+to\s+worship|welcome|intro\s+cues?|intro\s+notes?|stage\s+notes?|band\s+notes?|md\s+notes?|cue)\s*[:\-–—]/i.test(
+    trimmed
+  );
+}
+
 function isPerformanceCue(l: string): boolean {
   if (isGuitarTabLine(l)) return true;
+  if (isNonLyricNoteLine(l)) return true;
   if (/^\*.*\*?$/.test(l)) return true;
   if (/\*(?:piano|drum|guitar|bass|synth|acoustic|cymbal|swell|groove|breakdown|vamp|marching|snare|tom|layers|dynamics|build|all in|dropdown|hits|tempo|soft|loud)\b/i.test(l)) return true;
   if (/^(?:guitar|marching|breakdown|instrumental|vamp|intro|interlude|outro|coda|solo):?$/i.test(l)) return true;
-  if (/^(?:capo\s+on|capo\s*:|tuning\s*:|tempo\s*:|bpm\s*:)/i.test(l)) return true;
-  if (/^\((?:repeat|instrumental|solo|key\s+change|\d+x|x\d+|all|band|drums|build|to verse)[^)]*\)$/i.test(l)) return true;
+  if (/^(?:capo\s+on|capo\s*:|tuning\s*:|tempo\s*:|bpm\s*:|key\s*:)/i.test(l)) return true;
+  if (/^\((?:repeat|instrumental|solo|key\s+change|\d+x|x\d+|all|band|drums|build|to verse|pastor|exhortation|worship\s+leader|spoken)[^)]*\)$/i.test(l)) return true;
   if (/^[A-G][b#]?=\d+/i.test(l)) return true;
   return false;
 }
@@ -126,12 +143,24 @@ export function cleanAndFormatLyrics(rawText: string): string {
   }
   const groups: Group[] = [];
   let currentGroup: Group | null = null;
+  let inNonLyricNoteSection = false;
 
   for (let i = 0; i < filtered.length; i++) {
     const line = filtered[i];
 
+    // Skip entire Pastor Notes / Exhortation / Worship Leader Notes blocks until next real song section
+    if (isNonLyricNoteHeader(line)) {
+      if (currentGroup && currentGroup.lines.length > 0) {
+        groups.push(currentGroup);
+      }
+      currentGroup = null;
+      inNonLyricNoteSection = true;
+      continue;
+    }
+
     const header = matchSectionHeader(line);
     if (header) {
+      inNonLyricNoteSection = false;
       // Merge immediately consecutive identical headers
       if (currentGroup && currentGroup.header === header) {
         continue;
@@ -143,6 +172,7 @@ export function cleanAndFormatLyrics(rawText: string): string {
       continue;
     }
 
+    if (inNonLyricNoteSection) continue;
     if (isPerformanceCue(line)) continue;
     if (isChordLine(line)) continue;
 
@@ -203,7 +233,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         cached: true,
-        proPresenterLyrics: existingSong.proPresenterLyrics.trim(),
+        proPresenterLyrics: cleanAndFormatLyrics(existingSong.proPresenterLyrics.trim()),
       });
     }
 
@@ -215,16 +245,21 @@ export async function POST(req: NextRequest) {
     // Deterministic formatting as primary guaranteed foundation
     const deterministicClean = cleanAndFormatLyrics(rawInput);
 
-    // AI Trainer Prompt as requested
-    const systemPrompt = `Format the lyrics, identify the groups and add a label for each group in bracket format, example [Verse 1], [Verse 2], [Chorus], [Bridge], etc. And finally format it as 2 line breaks. There should be no line space in between the 2 lines. Also clean any copied format or html character. Only use the following formats, and do not add anything, hashtag represents sequence numbers, only use any of the group label below if it was used in original song [you can search the web]:
+    // AI Trainer Prompt for clean congregation-ready ProPresenter 7 slides
+    const systemPrompt = `Format the worship song lyrics for ProPresenter 7. Identify the song groups and add a label for each group in bracket format, e.g. [Verse 1], [Verse 2], [Chorus], [Bridge], etc. Format each slide as 2 lines with NO blank line between the 2 lines, and 1 blank line (2 line breaks) between slides and between groups. Clean any copied formatting, chords, guitar tabs, or HTML characters.
 
-[Intro]
+STRICT REMOVAL RULES:
+- REMOVE any [Intro], [Interlude], [Instrumental], or [Outro] that has NO sung lyrics/wordings (only chords, tabs, or instrumental cues). Only keep [Intro] if there are actual sung words in the intro.
+- REMOVE all pastor notes, exhortations, worship leader notes, scripture readings, spoken intro cues, prayers, song title/artist headers, capo/key/BPM metadata, and band performance cues.
+- Output ONLY singable congregation lyrics with bracket labels from this whitelist (use # for sequence numbers only if used in the song):
+
+[Intro] (ONLY if it has sung words)
 [Verse #]
 [Pre-Chorus #]
 [Chorus #]
 [Bridge #]
-[Interlude] or [Tag]
-[Outro] or [Ending]`;
+[Interlude] or [Tag] (ONLY if it has sung words)
+[Outro] or [Ending] (ONLY if it has sung words)`;
 
     let finalPro7Text = deterministicClean;
 

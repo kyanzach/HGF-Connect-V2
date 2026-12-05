@@ -38,13 +38,30 @@ function isChordLine(l: string): boolean {
   return words.length > 0 && words.every(isChordToken);
 }
 
+function isNonLyricNoteHeader(l: string): boolean {
+  const cleaned = l.trim().replace(/^[\[\(\s]+|[\]\):\s]+$/g, '').trim();
+  if (!cleaned) return false;
+  return /^(?:exhortation|pastor(?:'?s)?(?:\s+notes?|\s+cues?|\s+message)?|worship\s+leader(?:'?s)?(?:\s+space|\s+notes?|\s+cues?|\s+exhortation)?|leader(?:'?s)?\s+notes?|wl\s+notes?|notes?|spoken(?:\s+intro|\s+word|\s+outro)?|scripture(?:\s+reading)?|bible\s+reading|prayer|opening\s+prayer|closing\s+prayer|call\s+to\s+worship|welcome|intro\s+cues?|intro\s+notes?|stage\s+notes?|band\s+notes?|md\s+notes?|transition(?:\s+notes?)?|announcements?)$/i.test(
+    cleaned
+  );
+}
+
+function isNonLyricNoteLine(l: string): boolean {
+  const trimmed = l.trim();
+  if (!trimmed) return false;
+  return /^(?:exhortation|pastor(?:'?s)?(?:\s+notes?)?|worship\s+leader(?:'?s)?(?:\s+notes?)?|leader(?:'?s)?\s+notes?|wl\s+notes?|notes?|spoken|scripture(?:\s+reading)?|prayer|call\s+to\s+worship|welcome|intro\s+cues?|intro\s+notes?|stage\s+notes?|band\s+notes?|md\s+notes?|cue)\s*[:\-–—]/i.test(
+    trimmed
+  );
+}
+
 function isPerformanceCue(l: string): boolean {
   if (isGuitarTabLine(l)) return true;
+  if (isNonLyricNoteLine(l)) return true;
   if (/^\*.*\*?$/.test(l)) return true;
   if (/\*(?:piano|drum|guitar|bass|synth|acoustic|cymbal|swell|groove|breakdown|vamp|marching|snare|tom|layers|dynamics|build|all in|dropdown|hits|tempo|soft|loud)\b/i.test(l)) return true;
   if (/^(?:guitar|marching|breakdown|instrumental|vamp|intro|interlude|outro|coda|solo):?$/i.test(l)) return true;
-  if (/^(?:capo\s+on|capo\s*:|tuning\s*:|tempo\s*:|bpm\s*:)/i.test(l)) return true;
-  if (/^\((?:repeat|instrumental|solo|key\s+change|\d+x|x\d+|all|band|drums|build|to verse)[^)]*\)$/i.test(l)) return true;
+  if (/^(?:capo\s+on|capo\s*:|tuning\s*:|tempo\s*:|bpm\s*:|key\s*:)/i.test(l)) return true;
+  if (/^\((?:repeat|instrumental|solo|key\s+change|\d+x|x\d+|all|band|drums|build|to verse|pastor|exhortation|worship\s+leader|spoken)[^)]*\)$/i.test(l)) return true;
   if (/^[A-G][b#]?=\d+/i.test(l)) return true;
   return false;
 }
@@ -52,12 +69,13 @@ function isPerformanceCue(l: string): boolean {
 /**
  * Post-processes any ProPresenter lyrics string (including cached AI output)
  * to strip stray chord-only lines (e.g. "Bb Bb Eb Eb x2"), guitar tabs,
- * and empty/instrumental-only section headers (e.g. "[Intro]" with no lyrics).
+ * pastor/exhortation/worship leader notes, and empty/instrumental-only section headers (e.g. "[Intro]" with no lyrics).
  */
 export function sanitizeProPresenterLyrics(raw: string): string {
   if (!raw || !raw.trim()) return '';
   const blocks = raw.trim().split(/\r?\n\r?\n+/);
   const cleanedBlocks: string[] = [];
+  let inNonLyricNoteSection = false;
 
   for (const block of blocks) {
     const rawLines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -66,19 +84,28 @@ export function sanitizeProPresenterLyrics(raw: string): string {
 
     for (let i = 0; i < rawLines.length; i++) {
       const line = rawLines[i];
+      if (isNonLyricNoteHeader(line)) {
+        inNonLyricNoteSection = true;
+        header = null;
+        keptLines.length = 0;
+        break;
+      }
       if (i === 0 && /^\[[^\]]+\]$/.test(line)) {
+        inNonLyricNoteSection = false;
         header = line;
         continue;
       }
+      if (inNonLyricNoteSection) continue;
       if (isPerformanceCue(line) || isChordLine(line)) continue;
       keptLines.push(line);
     }
+
+    if (inNonLyricNoteSection) continue;
 
     if (header) {
       if (keptLines.length > 0) {
         cleanedBlocks.push(`${header}\n${keptLines.join('\n')}`);
       }
-      // If a header block has 0 lyric lines (e.g. [Intro] followed only by chords), drop it unless next block is a continuation without a header
     } else if (keptLines.length > 0) {
       cleanedBlocks.push(keptLines.join('\n'));
     }
@@ -219,12 +246,23 @@ export function formatSongForProPresenter(song: Song | null, parsedLines?: Sheet
 
   const sections: SectionGroup[] = [];
   let currentGroup: SectionGroup | null = null;
+  let inNonLyricNoteSection = false;
 
   for (let i = 0; i < prefilteredLines.length; i++) {
     const line = prefilteredLines[i];
 
+    if (isNonLyricNoteHeader(line)) {
+      if (currentGroup && currentGroup.lines.length > 0) {
+        sections.push(currentGroup);
+      }
+      currentGroup = null;
+      inNonLyricNoteSection = true;
+      continue;
+    }
+
     const header = matchSectionHeader(line);
     if (header) {
+      inNonLyricNoteSection = false;
       if (currentGroup && currentGroup.header === header) {
         continue;
       }
@@ -235,6 +273,7 @@ export function formatSongForProPresenter(song: Song | null, parsedLines?: Sheet
       continue;
     }
 
+    if (inNonLyricNoteSection) continue;
     if (isPerformanceCue(line)) continue;
     if (isChordLine(line)) continue;
 

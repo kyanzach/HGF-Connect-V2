@@ -1,3 +1,9 @@
+## [v2.106.3] — 2026-12-05
+### Changed / Improved
+- **Reverted ProPresenter Copy to Single AI-Processed Button (`app/band/components/StageTopBar.tsx`, `app/band/page.tsx`, `app/api/worship/ai-clean-lyrics/route.ts`, `app/band/lib/propresenterExport.ts`)**:
+  - Removed the `2 Lines / Slide` and `1 Line / Slide` dropdown options and restored the single 1-tap **ProPresenter** copy button that runs AI cleanup (`POST /api/worship/ai-clean-lyrics`) and copies directly to clipboard.
+  - Upgraded both the AI system prompt and deterministic cleaner/sanitizer to strictly strip any `[Intro]` / `[Interlude]` / `[Outro]` with no sung lyrics as well as all pastor notes, exhortations, worship leader notes, scripture readings, and spoken intro cues (including on cached `proPresenterLyrics`).
+
 ## [v2.106.2] — 2026-11-28
 ### Fixed
 - **Auto-Clear Sidebar Search After Adding/Importing a Song (`app/band/components/SetlistSidebar.tsx`)**:
