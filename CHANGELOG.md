@@ -1,3 +1,8 @@
+## [v2.109.4] — 2026-12-07
+### Improved
+- **Seamless Christmas Music Auto-Pause & Resume (`lib/raffleAudio.ts`, `components/raffle/StageRaffle3D.tsx`)**:
+  - When Christmas Music is ON, it automatically pauses during the 3D raffle spin so the drum roll hits cleanly, and seamlessly resumes right after the winner celebration fanfare finishes (~2.1s after reveal) — eliminating any dull moment while preserving full manual ON/OFF (`B`) and Mute (`M`) control.
+
 ## [v2.109.3] — 2026-12-07
 ### Added
 - **Stage Shortcuts Cheat-Sheet Modal (`components/raffle/StageRaffle3D.tsx`)**:

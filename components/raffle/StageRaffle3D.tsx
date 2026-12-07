@@ -114,6 +114,8 @@ export default function StageRaffle3D() {
   // Audio state
   const soundRef = useRef<StageSoundEngine | null>(null);
   const [christmasMusicOn, setChristmasMusicOn] = useState(false);
+  const christmasMusicOnRef = useRef(false);
+  christmasMusicOnRef.current = christmasMusicOn;
   const [muted, setMuted] = useState(false);
   const [customTrackName, setCustomTrackName] = useState<string | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
@@ -477,6 +479,10 @@ export default function StageRaffle3D() {
 
     setCurrentWinner(null);
     setPhase("spinning");
+    // Auto-pause Christmas music while spinning so the drum roll hits cleanly
+    if (christmasMusicOnRef.current) {
+      soundRef.current?.pauseChristmasMusic();
+    }
     soundRef.current?.playDrumRoll(7200);
 
     // Schedule decelerating spotlight name ticker over 6.75s, then 0.45s breathless suspense pause!
@@ -521,6 +527,14 @@ export default function StageRaffle3D() {
       triggerConfettiRef.current?.();
     }, 7300);
     spinTimersRef.current.push(revealId);
+
+    // Auto-resume Christmas music right after the winner fanfare finishes (~2.1s) so there's zero dull moment!
+    const resumeMusicId = window.setTimeout(() => {
+      if (christmasMusicOnRef.current) {
+        soundRef.current?.resumeChristmasMusic();
+      }
+    }, 9400);
+    spinTimersRef.current.push(resumeMusicId);
   }, [phase, eligibleParticipants]);
 
   const handleConfirmWinner = useCallback(() => {

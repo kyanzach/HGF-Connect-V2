@@ -169,12 +169,14 @@ export class StageSoundEngine {
   /**
    * Happy, upbeat Christmas background music loop (Jingle Bells / festive major melody in C Major)
    */
-  public startChristmasMusic() {
+  public startChristmasMusic(resumeFromPause = false) {
     if (this.musicActive) return;
     this.musicActive = true;
 
     if (this.customAudio) {
-      this.customAudio.currentTime = 0;
+      if (!resumeFromPause) {
+        this.customAudio.currentTime = 0;
+      }
       this.customAudio.play().catch(() => {});
       return;
     }
@@ -221,7 +223,9 @@ export class StageSoundEngine {
       { n: 0 },
     ];
 
-    this.musicStep = 0;
+    if (!resumeFromPause) {
+      this.musicStep = 0;
+    }
     const stepMs = 265; // Cheerful upbeat tempo (~113 BPM)
 
     const tick = () => {
@@ -250,7 +254,7 @@ export class StageSoundEngine {
     this.musicTimer = window.setInterval(tick, stepMs);
   }
 
-  public stopChristmasMusic() {
+  public pauseChristmasMusic() {
     this.musicActive = false;
     if (this.customAudio) {
       this.customAudio.pause();
@@ -258,6 +262,18 @@ export class StageSoundEngine {
     if (this.musicTimer !== null) {
       window.clearInterval(this.musicTimer);
       this.musicTimer = null;
+    }
+  }
+
+  public resumeChristmasMusic() {
+    this.startChristmasMusic(true);
+  }
+
+  public stopChristmasMusic() {
+    this.pauseChristmasMusic();
+    this.musicStep = 0;
+    if (this.customAudio) {
+      this.customAudio.currentTime = 0;
     }
   }
 
