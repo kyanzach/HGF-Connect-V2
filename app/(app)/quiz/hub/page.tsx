@@ -10,7 +10,7 @@
  *   with zero public leaderboard or rankings (leaderboard is internal to /quiz/admin)
  */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import ImageLightbox from "@/components/ImageLightbox";
@@ -51,14 +51,33 @@ interface QuizHistoryEntry {
 type QuizFilter = "all" | "open" | "in_progress" | "completed";
 
 export default function QuizHubPage() {
-  const { status: authStatus } = useSession();
+  const { data: session, status: authStatus } = useSession();
   const router = useRouter();
+  const isAdminOrMod = session?.user?.role === "admin" || session?.user?.role === "moderator";
 
   const [activeTab, setActiveTab] = useState<"quizzes" | "analytics">("quizzes");
   const [quizFilter, setQuizFilter] = useState<QuizFilter>("all");
   const [expandedQuizIds, setExpandedQuizIds] = useState<Record<number, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [activeLightboxImg, setActiveLightboxImg] = useState<string | null>(null);
+
+  // Editable cover photo state
+  const [bannerUrl, setBannerUrl] = useState<string>(BANNER_SRC);
+  const [coverModalOpen, setCoverModalOpen] = useState(false);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string>(BANNER_SRC);
+  const [coverSaving, setCoverSaving] = useState(false);
+  const [coverError, setCoverError] = useState("");
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (coverModalOpen) {
+      document.body.classList.add("hgf-modal-open");
+      return () => {
+        document.body.classList.remove("hgf-modal-open");
+      };
+    }
+  }, [coverModalOpen]);
 
   // Quiz list & access mode
   const [quizHistory, setQuizHistory] = useState<QuizHistoryEntry[]>([]);
@@ -92,14 +111,19 @@ export default function QuizHubPage() {
 
   useEffect(() => {
     if (authStatus === "authenticated") {
-      fetch("/api/quiz/history")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((historyData) => {
+      Promise.all([
+        fetch("/api/quiz/history").then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/quiz/admin/settings").then((r) => (r.ok ? r.json() : null)),
+      ])
+        .then(([historyData, settingsData]) => {
           if (Array.isArray(historyData)) {
             setQuizHistory(historyData);
             if (historyData.length > 0 && typeof historyData[0].openAccess === "boolean") {
               setOpenAccess(historyData[0].openAccess);
             }
+          }
+          if (settingsData?.bannerUrl) {
+            setBannerUrl(settingsData.bannerUrl);
           }
           setLoading(false);
         })
@@ -271,6 +295,91 @@ export default function QuizHubPage() {
     return true;
   });
 
+  function openCoverModal() {
+    setCoverFile(null);
+    setCoverPreview(bannerUrl);
+    setCoverError("");
+    setCoverModalOpen(true);
+  }
+
+  function handleCoverFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(file.type)) {
+      setCoverError("Please choose a JPG, PNG, or WebP image.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setCoverError("Image must be 10 MB or smaller.");
+      return;
+    }
+    setCoverError("");
+    setCoverFile(file);
+    setCoverPreview(URL.createObjectURL(file));
+  }
+
+  async function handleSaveCover() {
+    if (coverSaving) return;
+    if (!coverFile) {
+      setCoverModalOpen(false);
+      return;
+    }
+    setCoverSaving(true);
+    setCoverError("");
+    try {
+      const fd = new FormData();
+      fd.append("file", coverFile);
+      const upRes = await fetch("/api/posts/upload", { method: "POST", body: fd });
+      const upData = await upRes.json().catch(() => ({}));
+      if (!upRes.ok || !upData.photoPath) {
+        throw new Error(upData.error || "Failed to upload cover photo");
+      }
+      const nextUrl = `/uploads/posts/${upData.photoPath}`;
+
+      const saveRes = await fetch("/api/quiz/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bannerUrl: nextUrl }),
+      });
+      const saveData = await saveRes.json().catch(() => ({}));
+      if (!saveRes.ok) {
+        throw new Error(saveData.error || "Failed to save cover photo");
+      }
+
+      setBannerUrl(saveData.bannerUrl || nextUrl);
+      setCoverModalOpen(false);
+    } catch (err: any) {
+      setCoverError(err?.message || "Failed to update cover photo");
+    } finally {
+      setCoverSaving(false);
+    }
+  }
+
+  async function handleResetDefaultCover() {
+    if (coverSaving) return;
+    setCoverSaving(true);
+    setCoverError("");
+    try {
+      const saveRes = await fetch("/api/quiz/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bannerUrl: null }),
+      });
+      const saveData = await saveRes.json().catch(() => ({}));
+      if (!saveRes.ok) {
+        throw new Error(saveData.error || "Failed to reset cover photo");
+      }
+      setBannerUrl(saveData.bannerUrl || BANNER_SRC);
+      setCoverPreview(saveData.bannerUrl || BANNER_SRC);
+      setCoverFile(null);
+      setCoverModalOpen(false);
+    } catch (err: any) {
+      setCoverError(err?.message || "Failed to reset cover photo");
+    } finally {
+      setCoverSaving(false);
+    }
+  }
+
   const TIER_LABELS: Record<string, string> = {
     PERFECT: "Perfect",
     EXCELLENT: "Excellent",
@@ -317,18 +426,39 @@ export default function QuizHubPage() {
           <span>Back to Feed</span>
         </button>
 
-        <span style={{ fontSize: "0.82rem", fontWeight: 800, color: "#0e7490", whiteSpace: "nowrap" }}>
-          Quiz for Christ
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <span style={{ fontSize: "0.82rem", fontWeight: 800, color: "#0e7490", whiteSpace: "nowrap" }}>
+            Quiz for Christ
+          </span>
+          {isAdminOrMod && (
+            <button
+              type="button"
+              onClick={openCoverModal}
+              style={{
+                background: "#ecfeff",
+                color: "#0e7490",
+                border: "1px solid #bae6fd",
+                borderRadius: "999px",
+                padding: "5px 11px",
+                fontSize: "0.74rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Edit Cover
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Full Uncropped Grand Prizes Banner — 100% visible, nothing cut off or hidden */}
       <div
-        onClick={() => setActiveLightboxImg(BANNER_SRC)}
+        onClick={() => setActiveLightboxImg(bannerUrl)}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") setActiveLightboxImg(BANNER_SRC);
+          if (e.key === "Enter" || e.key === " ") setActiveLightboxImg(bannerUrl);
         }}
         aria-label="View full Grand Prizes & Giveaway banner"
         style={{
@@ -339,7 +469,7 @@ export default function QuizHubPage() {
         }}
       >
         <img
-          src={BANNER_SRC}
+          src={bannerUrl}
           alt="Quiz for Christ Thanksgiving Party Special Grand Prizes & Giveaway"
           style={{
             width: "100%",
@@ -1299,6 +1429,184 @@ export default function QuizHubPage() {
         }}
         onCancel={() => setConflictModal({ open: false, message: "", activeQuizId: undefined })}
       />
+
+      {/* Edit Cover Photo Modal (Admin/Moderator) */}
+      {coverModalOpen && (
+        <div
+          onClick={() => {
+            if (!coverSaving) setCoverModalOpen(false);
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(15, 23, 42, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#ffffff",
+              borderRadius: "16px",
+              width: "100%",
+              maxWidth: "520px",
+              padding: "20px",
+              boxShadow: "0 20px 60px rgba(0,0,0,0.22)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
+              <h3 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 800, color: "#0f172a" }}>
+                Update Quiz Cover Photo
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!coverSaving) setCoverModalOpen(false);
+                }}
+                aria-label="Close"
+                style={{
+                  background: "#f1f5f9",
+                  border: "none",
+                  borderRadius: "8px",
+                  width: "32px",
+                  height: "32px",
+                  fontSize: "1rem",
+                  color: "#475569",
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div
+              style={{
+                borderRadius: "12px",
+                overflow: "hidden",
+                border: "1px solid #e2e8f0",
+                background: "#0b192c",
+                marginBottom: "12px",
+              }}
+            >
+              <img
+                src={coverPreview}
+                alt="Cover preview"
+                style={{ width: "100%", height: "auto", display: "block" }}
+              />
+            </div>
+
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleCoverFileSelect}
+              style={{ display: "none" }}
+            />
+
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "12px" }}>
+              <button
+                type="button"
+                onClick={() => coverInputRef.current?.click()}
+                disabled={coverSaving}
+                style={{
+                  background: "#ecfeff",
+                  color: "#0e7490",
+                  border: "1px solid #bae6fd",
+                  borderRadius: "8px",
+                  padding: "8px 14px",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Choose New Photo
+              </button>
+
+              {bannerUrl !== BANNER_SRC && (
+                <button
+                  type="button"
+                  onClick={handleResetDefaultCover}
+                  disabled={coverSaving}
+                  style={{
+                    background: "#f8fafc",
+                    color: "#475569",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: "8px",
+                    padding: "8px 14px",
+                    fontSize: "0.82rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Reset Default
+                </button>
+              )}
+            </div>
+
+            {coverError && (
+              <div
+                style={{
+                  background: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  color: "#dc2626",
+                  borderRadius: "10px",
+                  padding: "8px 12px",
+                  fontSize: "0.82rem",
+                  marginBottom: "12px",
+                }}
+              >
+                {coverError}
+              </div>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setCoverModalOpen(false)}
+                disabled={coverSaving}
+                style={{
+                  background: "#f1f5f9",
+                  color: "#334155",
+                  border: "none",
+                  borderRadius: "8px",
+                  padding: "0.625rem 1.25rem",
+                  fontSize: "0.85rem",
+                  fontWeight: 700,
+                  cursor: coverSaving ? "not-allowed" : "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveCover}
+                disabled={coverSaving || !coverFile}
+                style={{
+                  background: PRIMARY,
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "8px",
+                  padding: "0.625rem 1.25rem",
+                  fontSize: "0.85rem",
+                  fontWeight: 700,
+                  cursor: coverSaving || !coverFile ? "not-allowed" : "pointer",
+                  opacity: coverSaving || !coverFile ? 0.6 : 1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {coverSaving ? "Saving..." : "Save Cover"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {activeLightboxImg && (
         <ImageLightbox src={activeLightboxImg} onClose={() => setActiveLightboxImg(null)} />

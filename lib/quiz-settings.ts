@@ -12,6 +12,8 @@
 import { db } from "@/lib/db";
 
 export const QUIZ_DRIP_SETTING_KEY = "quiz_drip_enabled";
+export const QUIZ_HUB_BANNER_KEY = "quiz_hub_banner_url";
+export const DEFAULT_QUIZ_HUB_BANNER = "/quiz-grand-prizes-banner.webp";
 
 export async function isQuizDripEnabled(): Promise<boolean> {
   try {
@@ -34,4 +36,28 @@ export async function setQuizDripEnabled(enabled: boolean): Promise<boolean> {
     create: { key: QUIZ_DRIP_SETTING_KEY, value: val },
   });
   return enabled;
+}
+
+export async function getQuizHubBannerUrl(): Promise<string> {
+  try {
+    const row = await db.churchSetting.findUnique({
+      where: { key: QUIZ_HUB_BANNER_KEY },
+      select: { value: true },
+    });
+    const val = row?.value?.trim();
+    return val || DEFAULT_QUIZ_HUB_BANNER;
+  } catch (err) {
+    console.warn("[quiz-settings] Failed to read quiz_hub_banner_url, using default:", err);
+    return DEFAULT_QUIZ_HUB_BANNER;
+  }
+}
+
+export async function setQuizHubBannerUrl(url: string | null): Promise<string> {
+  const val = url?.trim() || DEFAULT_QUIZ_HUB_BANNER;
+  await db.churchSetting.upsert({
+    where: { key: QUIZ_HUB_BANNER_KEY },
+    update: { value: val },
+    create: { key: QUIZ_HUB_BANNER_KEY, value: val },
+  });
+  return val;
 }

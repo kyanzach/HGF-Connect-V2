@@ -1,3 +1,9 @@
+## [v2.107.2] — 2026-12-07
+### Added
+- **Editable Quiz Hub Cover Photo (`lib/quiz-settings.ts`, `app/api/quiz/admin/settings/route.ts`, `app/(app)/quiz/hub/page.tsx`)**:
+  - Stored the Quiz Hub banner URL in `church_settings` (`quiz_hub_banner_url`, defaulting to `/quiz-grand-prizes-banner.webp`) and exposed it via `GET`/`POST /api/quiz/admin/settings`.
+  - Added an **Edit Cover** button for admins/moderators in the `/quiz/hub` top bar (zero overlap on the banner image) with a clean modal to upload a replacement photo (Sharp → WebP via `/api/posts/upload`) or reset to the default banner.
+
 ## [v2.107.1] — 2026-12-07
 ### Added / Changed
 - **Edit Post & Replace Attached Photo (`app/api/posts/[id]/route.ts`, `components/feed/PostCard.tsx`)**:

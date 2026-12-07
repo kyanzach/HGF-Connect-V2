@@ -8,7 +8,12 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { isQuizDripEnabled, setQuizDripEnabled } from "@/lib/quiz-settings";
+import {
+  isQuizDripEnabled,
+  setQuizDripEnabled,
+  getQuizHubBannerUrl,
+  setQuizHubBannerUrl,
+} from "@/lib/quiz-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -29,8 +34,11 @@ export async function GET() {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const dripEnabled = await isQuizDripEnabled();
-  return NextResponse.json({ dripEnabled });
+  const [dripEnabled, bannerUrl] = await Promise.all([
+    isQuizDripEnabled(),
+    getQuizHubBannerUrl(),
+  ]);
+  return NextResponse.json({ dripEnabled, bannerUrl });
 }
 
 export async function POST(request: Request) {
@@ -42,9 +50,18 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const dripEnabled = Boolean(body?.dripEnabled);
-    await setQuizDripEnabled(dripEnabled);
-    return NextResponse.json({ success: true, dripEnabled });
+    let dripEnabled = await isQuizDripEnabled();
+    let bannerUrl = await getQuizHubBannerUrl();
+
+    if (typeof body?.dripEnabled === "boolean") {
+      dripEnabled = await setQuizDripEnabled(body.dripEnabled);
+    }
+
+    if (body?.bannerUrl !== undefined) {
+      bannerUrl = await setQuizHubBannerUrl(typeof body.bannerUrl === "string" ? body.bannerUrl : null);
+    }
+
+    return NextResponse.json({ success: true, dripEnabled, bannerUrl });
   } catch (error: any) {
     console.error("[api/quiz/admin/settings]", error?.message);
     return NextResponse.json({ error: "Failed to update quiz settings" }, { status: 500 });
