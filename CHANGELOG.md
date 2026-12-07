@@ -1,3 +1,11 @@
+## [v2.109.6] — 2026-12-07
+### Fixed
+- **Password Reset & Login Resilience (`lib/passwordVerify.ts`, `lib/auth.ts`, `app/api/mobile/login/route.ts`, `app/api/members/[id]/reset-password/route.ts`, `app/(public)/login/page.tsx`)**:
+  - Sanitized login credentials (stripping leading/trailing spaces, newlines, NBSP, and zero-width characters commonly added when copying from Messenger) on both web and mobile auth routes.
+  - Added safe case-insensitive verification fallback strictly for system temporary reset passwords (`Grace12345` / `grace12345`, `HGF-1234` / `hgf-1234`) so existing reset passwords (like `Grace18159`) work even if typed in lowercase or pasted with stray spaces.
+  - Switched newly generated admin reset passwords from mixed-case `GraceXXXXX` to all-lowercase `graceXXXXX`, added `force-dynamic`, and blocked resetting archived accounts with a clear error message.
+  - Disabled mobile autocapitalize/autocorrect/spellcheck on `/login` inputs and added a show/hide password toggle so users can verify what they typed or pasted.
+
 ## [v2.109.5] — 2026-12-07
 ### Changed
 - **Raffle Title Updated (`components/raffle/StageRaffle3D.tsx`, `app/raffle/page.tsx`)**:

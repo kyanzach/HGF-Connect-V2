@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import bcrypt from "bcryptjs";
 import { signMobileToken } from "@/lib/mobileAuth";
+import {
+  sanitizeCredentialInput,
+  verifyPasswordWithTempFallback,
+} from "@/lib/passwordVerify";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const identifier = String(body?.identifier || body?.username || "").trim();
+    const identifier = sanitizeCredentialInput(String(body?.identifier || body?.username || ""));
     const password = String(body?.password || "");
 
     if (!identifier || !password) {
@@ -42,7 +45,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isValid = await bcrypt.compare(password, member.password);
+    const isValid = await verifyPasswordWithTempFallback(password, member.password);
     if (!isValid) {
       return NextResponse.json(
         { success: false, message: "Invalid credentials. Please check your username and password." },

@@ -4,6 +4,8 @@ import { auth } from "@/lib/auth";
 import bcrypt from "bcryptjs";
 import { generateUsername } from "@/lib/utils";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -23,22 +25,30 @@ export async function POST(
 
   const member = await db.member.findUnique({
     where: { id },
-    select: { id: true, firstName: true, lastName: true, username: true }
+    select: { id: true, firstName: true, lastName: true, username: true, status: true }
   });
 
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
-  // 1. Generate username if missing
-  let username = member.username;
+  if (member.status === "archived") {
+    return NextResponse.json(
+      { error: "Cannot reset password for an archived member. Restore them first." },
+      { status: 400 }
+    );
+  }
+
+  // 1. Generate username if missing (and normalize whitespace if present)
+  let username = member.username ? member.username.trim() : "";
   if (!username) {
     username = await generateUsername(member.firstName, member.lastName, db);
   }
 
-  // 2. Generate temporary password: Grace + 5 random digits (e.g. Grace12345)
+  // 2. Generate all-lowercase temporary password: grace + 5 random digits (e.g. grace12345)
+  //    Avoids Shift/Caps Lock mismatches on mobile & desktop keyboards.
   const randomDigits = Math.floor(10000 + Math.random() * 90000).toString();
-  const tempPassword = `Grace${randomDigits}`;
+  const tempPassword = `grace${randomDigits}`;
 
   const hashedPassword = await bcrypt.hash(tempPassword, 12);
 

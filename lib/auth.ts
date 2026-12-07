@@ -1,7 +1,10 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
-import bcrypt from "bcryptjs";
+import {
+  sanitizeCredentialInput,
+  verifyPasswordWithTempFallback,
+} from "@/lib/passwordVerify";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   session: {
@@ -94,8 +97,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // ── Password path ─────────────────────────────────────────────────────
         if (!credentials?.username || !credentials?.password) return null;
 
-        const identifier = credentials.username as string;
-        const password = credentials.password as string;
+        const identifier = sanitizeCredentialInput(String(credentials.username));
+        const password = String(credentials.password);
+        if (!identifier || !password) return null;
 
         // Find member by username OR email
         const member = await db.member.findFirst({
@@ -109,7 +113,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         if (!member || !member.password || member.status === "archived") return null;
 
-        const passwordMatch = await bcrypt.compare(password, member.password);
+        const passwordMatch = await verifyPasswordWithTempFallback(password, member.password);
         if (!passwordMatch) return null;
 
         // Update last_login
