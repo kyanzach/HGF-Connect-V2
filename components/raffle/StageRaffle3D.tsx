@@ -1,0 +1,1224 @@
+"use client";
+
+import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
+import * as THREE from "three";
+import { useRouter } from "next/navigation";
+import { StageSoundEngine } from "@/lib/raffleAudio";
+import ConfirmModal from "@/components/ConfirmModal";
+
+interface RaffleParticipant {
+  id: number;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  ageGroup: string;
+  profilePicture: string | null;
+}
+
+interface WinnerRecord {
+  id: number;
+  participant: RaffleParticipant;
+  prize: string;
+  drawnAt: string;
+}
+
+type PoolFilter = "all" | "Adult" | "Youth" | "Kids";
+type StagePhase = "idle" | "spinning" | "suspense" | "revealed";
+
+const DEFAULT_PRIZES = [
+  "Statement T-Shirt",
+  "Statement Cap",
+  "Wireless Headphones",
+  "Wireless Speaker w/ Mic",
+  "Solar Work Light",
+  "Hair Clipper Set",
+  "USB Rechargeable Handheld Fan",
+  "10000mAh Power Bank",
+  "Character Lunch Bag",
+  "Plush Bath Towel",
+  "Umbrella",
+];
+
+function createNameCardTexture(name: string, accent: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 160;
+  const ctx = canvas.getContext("2d")!;
+
+  // Card background
+  const grad = ctx.createLinearGradient(0, 0, 512, 160);
+  grad.addColorStop(0, "rgba(10, 25, 47, 0.92)");
+  grad.addColorStop(1, "rgba(14, 58, 82, 0.88)");
+  ctx.fillStyle = grad;
+
+  // Rounded rect
+  const r = 24;
+  ctx.beginPath();
+  ctx.moveTo(r, 6);
+  ctx.lineTo(506 - r, 6);
+  ctx.quadraticCurveTo(506, 6, 506, 6 + r);
+  ctx.lineTo(506, 154 - r);
+  ctx.quadraticCurveTo(506, 154, 506 - r, 154);
+  ctx.lineTo(r, 154);
+  ctx.quadraticCurveTo(6, 154, 6, 154 - r);
+  ctx.lineTo(6, 6 + r);
+  ctx.quadraticCurveTo(6, 6, r, 6);
+  ctx.closePath();
+  ctx.fill();
+
+  // Gold/Teal border
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Member name
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "800 34px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const display = name.length > 22 ? `${name.slice(0, 21)}…` : name;
+  ctx.fillText(display, 256, 82);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export default function StageRaffle3D() {
+  const router = useRouter();
+
+  // Participants & pool state
+  const [allParticipants, setAllParticipants] = useState<RaffleParticipant[]>([]);
+  const [counts, setCounts] = useState({ all: 0, adult: 0, youth: 0, kids: 0 });
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [poolFilter, setPoolFilter] = useState<PoolFilter>("all");
+  const [wonIds, setWonIds] = useState<Set<number>>(new Set());
+  const [skippedIds, setSkippedIds] = useState<Set<number>>(new Set());
+  const [winnersHistory, setWinnersHistory] = useState<WinnerRecord[]>([]);
+
+  // Stage & prize state
+  const [phase, setPhase] = useState<StagePhase>("idle");
+  const [selectedPrize, setSelectedPrize] = useState<string>(DEFAULT_PRIZES[0]);
+  const [customPrize, setCustomPrize] = useState<string>("");
+  const [tickerName, setTickerName] = useState<string>("");
+  const [currentWinner, setCurrentWinner] = useState<RaffleParticipant | null>(null);
+  const [winnersDrawerOpen, setWinnersDrawerOpen] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Audio state
+  const soundRef = useRef<StageSoundEngine | null>(null);
+  const [suspenseOn, setSuspenseOn] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [customTrackName, setCustomTrackName] = useState<string | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Three.js refs
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const phaseRef = useRef<StagePhase>("idle");
+  phaseRef.current = phase;
+  const triggerConfettiRef = useRef<(() => void) | null>(null);
+  const spinTimersRef = useRef<number[]>([]);
+
+  // Initialize sound engine
+  useEffect(() => {
+    soundRef.current = new StageSoundEngine();
+    return () => {
+      soundRef.current?.dispose();
+    };
+  }, []);
+
+  // Load active participants from Admin Analytics API
+  useEffect(() => {
+    fetch("/api/admin/raffle/participants")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.success && Array.isArray(data.participants)) {
+          setAllParticipants(data.participants);
+          if (data.counts) setCounts(data.counts);
+        } else {
+          setLoadError(data?.error || "Failed to load active members.");
+        }
+      })
+      .catch(() => setLoadError("Network error loading active members."))
+      .finally(() => setLoading(false));
+  }, []);
+
+  // Eligible participants based on filter + not already won/skipped
+  const eligibleParticipants = useMemo(() => {
+    return allParticipants.filter((p) => {
+      if (wonIds.has(p.id) || skippedIds.has(p.id)) return false;
+      if (poolFilter === "all") return true;
+      return p.ageGroup === poolFilter;
+    });
+  }, [allParticipants, wonIds, skippedIds, poolFilter]);
+
+  const activePrizeLabel = customPrize.trim() || selectedPrize;
+
+  // Build / rebuild Three.js 3D Stage Scene
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x050d1a, 0.022);
+
+    const camera = new THREE.PerspectiveCamera(58, width / height, 0.1, 200);
+    camera.position.set(0, 1.2, 22);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
+
+    // Stage lighting (Gold + HGF Teal — zero purple)
+    const ambient = new THREE.AmbientLight(0x94d2e8, 0.9);
+    scene.add(ambient);
+
+    const goldLight = new THREE.PointLight(0xfbbf24, 3.8, 70);
+    goldLight.position.set(12, 10, 14);
+    scene.add(goldLight);
+
+    const tealLight = new THREE.PointLight(0x4eb1cb, 3.4, 70);
+    tealLight.position.set(-12, -6, 12);
+    scene.add(tealLight);
+
+    // Twin counter-rotating 3D halo rings (Championship Gold + HGF Teal)
+    const outerRingGeo = new THREE.TorusGeometry(11.5, 0.09, 16, 120);
+    const outerRingMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.7,
+      metalness: 0.85,
+      roughness: 0.2,
+    });
+    const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
+    outerRing.rotation.x = Math.PI / 2.6;
+    scene.add(outerRing);
+
+    const innerRingGeo = new THREE.TorusGeometry(8.8, 0.06, 16, 100);
+    const innerRingMat = new THREE.MeshStandardMaterial({
+      color: 0x4eb1cb,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.85,
+      metalness: 0.7,
+      roughness: 0.2,
+    });
+    const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
+    innerRing.rotation.x = -Math.PI / 3;
+    scene.add(innerRing);
+
+    // 3D Carousel of glowing active member name cards
+    const carouselGroup = new THREE.Group();
+    scene.add(carouselGroup);
+
+    const samplePool = eligibleParticipants.length > 0 ? eligibleParticipants : allParticipants;
+    const cardCount = Math.min(32, Math.max(12, samplePool.length));
+    const cardMeshes: THREE.Mesh[] = [];
+    const createdTextures: THREE.Texture[] = [];
+
+    for (let i = 0; i < cardCount; i++) {
+      const person = samplePool.length > 0 ? samplePool[i % samplePool.length] : null;
+      const label = person ? person.fullName : "HGF Church";
+      const accent = i % 2 === 0 ? "#fbbf24" : "#4EB1CB";
+      const tex = createNameCardTexture(label, accent);
+      createdTextures.push(tex);
+
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+      });
+      const geo = new THREE.PlaneGeometry(3.4, 1.06);
+      const mesh = new THREE.Mesh(geo, mat);
+
+      // Arrange in a grand 3-tier cylindrical stage drum
+      const tier = (i % 3) - 1; // -1, 0, +1
+      const angle = (i / cardCount) * Math.PI * 2;
+      const radius = 10.6;
+      mesh.position.set(Math.cos(angle) * radius, tier * 2.55, Math.sin(angle) * radius);
+      mesh.lookAt(0, tier * 2.55, 0);
+      mesh.rotateY(Math.PI);
+
+      carouselGroup.add(mesh);
+      cardMeshes.push(mesh);
+    }
+
+    // Floating golden & teal starlight dust field
+    const starCount = 450;
+    const starPositions = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    const palette = [
+      new THREE.Color(0xfbbf24),
+      new THREE.Color(0x4eb1cb),
+      new THREE.Color(0xfef08a),
+      new THREE.Color(0xe0f2fe),
+    ];
+    for (let i = 0; i < starCount; i++) {
+      starPositions[i * 3] = (Math.random() - 0.5) * 60;
+      starPositions[i * 3 + 1] = (Math.random() - 0.5) * 36;
+      starPositions[i * 3 + 2] = (Math.random() - 0.5) * 50;
+      const c = palette[i % palette.length];
+      starColors[i * 3] = c.r;
+      starColors[i * 3 + 1] = c.g;
+      starColors[i * 3 + 2] = c.b;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
+    starGeo.setAttribute("color", new THREE.BufferAttribute(starColors, 3));
+    const starMat = new THREE.PointsMaterial({
+      size: 0.22,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const stars = new THREE.Points(starGeo, starMat);
+    scene.add(stars);
+
+    // 3D Confetti Burst System (activated on winner reveal)
+    const confettiCount = 550;
+    const confettiPositions = new Float32Array(confettiCount * 3);
+    const confettiColors = new Float32Array(confettiCount * 3);
+    const confettiVel: Array<{ vx: number; vy: number; vz: number }> = [];
+
+    for (let i = 0; i < confettiCount; i++) {
+      confettiPositions[i * 3] = 0;
+      confettiPositions[i * 3 + 1] = -999;
+      confettiPositions[i * 3 + 2] = 0;
+      const c = palette[i % palette.length];
+      confettiColors[i * 3] = c.r;
+      confettiColors[i * 3 + 1] = c.g;
+      confettiColors[i * 3 + 2] = c.b;
+      confettiVel.push({ vx: 0, vy: 0, vz: 0 });
+    }
+
+    const confettiGeo = new THREE.BufferGeometry();
+    confettiGeo.setAttribute("position", new THREE.BufferAttribute(confettiPositions, 3));
+    confettiGeo.setAttribute("color", new THREE.BufferAttribute(confettiColors, 3));
+    const confettiMat = new THREE.PointsMaterial({
+      size: 0.36,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+    });
+    const confettiPoints = new THREE.Points(confettiGeo, confettiMat);
+    scene.add(confettiPoints);
+
+    let confettiActive = false;
+    triggerConfettiRef.current = () => {
+      confettiActive = true;
+      const posAttr = confettiGeo.getAttribute("position") as THREE.BufferAttribute;
+      for (let i = 0; i < confettiCount; i++) {
+        posAttr.setXYZ(i, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, 4);
+        const theta = Math.random() * Math.PI * 2;
+        const speed = 0.16 + Math.random() * 0.45;
+        confettiVel[i] = {
+          vx: Math.cos(theta) * speed,
+          vy: 0.12 + Math.random() * 0.42,
+          vz: (Math.random() - 0.3) * 0.38,
+        };
+      }
+      posAttr.needsUpdate = true;
+    };
+
+    let spinSpeed = 0.0045;
+    let rafId = 0;
+    const clock = new THREE.Clock();
+
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+      const currentPhase = phaseRef.current;
+
+      // Target spin speed & camera depth by phase
+      const targetSpeed =
+        currentPhase === "spinning"
+          ? 0.088
+          : currentPhase === "suspense"
+            ? 0.006
+            : currentPhase === "revealed"
+              ? 0.0025
+              : 0.0045;
+
+      spinSpeed += (targetSpeed - spinSpeed) * 0.05;
+      carouselGroup.rotation.y += spinSpeed;
+      carouselGroup.position.y = Math.sin(elapsed * 0.8) * 0.35;
+
+      outerRing.rotation.z += spinSpeed * 0.9;
+      innerRing.rotation.z -= spinSpeed * 1.3;
+      stars.rotation.y += 0.0008;
+
+      const targetCamZ =
+        currentPhase === "spinning" ? 16.5 : currentPhase === "revealed" ? 25 : 21.5;
+      camera.position.z += (targetCamZ - camera.position.z) * 0.04;
+      camera.lookAt(0, 0, 0);
+
+      // Update confetti physics
+      if (confettiActive) {
+        const posAttr = confettiGeo.getAttribute("position") as THREE.BufferAttribute;
+        for (let i = 0; i < confettiCount; i++) {
+          const v = confettiVel[i];
+          const x = posAttr.getX(i) + v.vx;
+          const y = posAttr.getY(i) + v.vy;
+          const z = posAttr.getZ(i) + v.vz;
+          v.vy -= 0.0065; // gentle gravity
+          v.vx *= 0.992;
+          v.vz *= 0.992;
+          posAttr.setXYZ(i, x, y, z);
+        }
+        posAttr.needsUpdate = true;
+      }
+
+      renderer.render(scene, camera);
+    };
+
+    animate();
+
+    const handleResize = () => {
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    window.addEventListener("resize", handleResize);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", handleResize);
+      createdTextures.forEach((t) => t.dispose());
+      cardMeshes.forEach((m) => {
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      });
+      outerRingGeo.dispose();
+      outerRingMat.dispose();
+      innerRingGeo.dispose();
+      innerRingMat.dispose();
+      starGeo.dispose();
+      starMat.dispose();
+      confettiGeo.dispose();
+      confettiMat.dispose();
+      renderer.dispose();
+    };
+  }, [allParticipants, eligibleParticipants.length]);
+
+  const clearSpinTimers = () => {
+    spinTimersRef.current.forEach((id) => window.clearTimeout(id));
+    spinTimersRef.current = [];
+  };
+
+  // Start a thrilling 7.5-second draw!
+  const handleStartDraw = useCallback(() => {
+    if (phase === "spinning" || phase === "suspense") return;
+    if (eligibleParticipants.length === 0) return;
+
+    clearSpinTimers();
+
+    // Cryptographically fair random pick
+    const randomBuffer = new Uint32Array(1);
+    window.crypto.getRandomValues(randomBuffer);
+    const chosen = eligibleParticipants[randomBuffer[0] % eligibleParticipants.length];
+
+    setCurrentWinner(null);
+    setPhase("spinning");
+    soundRef.current?.playDrumRoll(7200);
+
+    // Schedule decelerating spotlight name ticker over 6.75s, then 0.45s breathless suspense pause!
+    const totalTickMs = 6750;
+    let elapsed = 0;
+    let step = 0;
+
+    while (elapsed < totalTickMs) {
+      const progress = elapsed / totalTickMs;
+      // Fast flashes at start (55ms) slowing dramatically at end (420ms)
+      const delay = Math.round(55 + Math.pow(progress, 2.7) * 380);
+      const t = elapsed;
+      const isLate = progress > 0.72;
+      const pick = eligibleParticipants[Math.floor(Math.random() * eligibleParticipants.length)];
+
+      const id = window.setTimeout(() => {
+        setTickerName(pick.fullName);
+        if (isLate) {
+          soundRef.current?.playTick(700 + progress * 350, 0.16);
+        }
+      }, t);
+      spinTimersRef.current.push(id);
+
+      elapsed += delay;
+      step++;
+      if (step > 200) break;
+    }
+
+    // Breathless silence moment right before reveal
+    const suspenseId = window.setTimeout(() => {
+      setPhase("suspense");
+      setTickerName("...");
+    }, 6800);
+    spinTimersRef.current.push(suspenseId);
+
+    // GRAND REVEAL!
+    const revealId = window.setTimeout(() => {
+      setCurrentWinner(chosen);
+      setTickerName(chosen.fullName);
+      setPhase("revealed");
+      soundRef.current?.playWinnerFanfare();
+      triggerConfettiRef.current?.();
+    }, 7300);
+    spinTimersRef.current.push(revealId);
+  }, [phase, eligibleParticipants]);
+
+  const handleConfirmWinner = useCallback(() => {
+    if (!currentWinner) return;
+    setWonIds((prev) => new Set(prev).add(currentWinner.id));
+    setWinnersHistory((prev) => [
+      {
+        id: Date.now(),
+        participant: currentWinner,
+        prize: activePrizeLabel,
+        drawnAt: new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", hour12: true }),
+      },
+      ...prev,
+    ]);
+    setCurrentWinner(null);
+    setPhase("idle");
+  }, [currentWinner, activePrizeLabel]);
+
+  const handleRedrawNotPresent = useCallback(() => {
+    if (!currentWinner) return;
+    setSkippedIds((prev) => new Set(prev).add(currentWinner.id));
+    setCurrentWinner(null);
+    setPhase("idle");
+  }, [currentWinner]);
+
+  const toggleSuspenseBed = useCallback(() => {
+    if (!soundRef.current) return;
+    if (suspenseOn) {
+      soundRef.current.stopSuspenseBed();
+      setSuspenseOn(false);
+    } else {
+      soundRef.current.startSuspenseBed();
+      setSuspenseOn(true);
+    }
+  }, [suspenseOn]);
+
+  const toggleMute = useCallback(() => {
+    const next = !muted;
+    setMuted(next);
+    soundRef.current?.setMuted(next);
+  }, [muted]);
+
+  const toggleFullscreen = useCallback(() => {
+    const el = containerRef.current || document.documentElement;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  // Keyboard shortcuts for stage operator (Space = Draw, Enter = Confirm, F = Fullscreen, M = Mute, B = Suspense Bed)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (phase === "idle") handleStartDraw();
+      } else if (e.code === "Enter" && phase === "revealed") {
+        e.preventDefault();
+        handleConfirmWinner();
+      } else if (e.key.toLowerCase() === "f") {
+        toggleFullscreen();
+      } else if (e.key.toLowerCase() === "m") {
+        toggleMute();
+      } else if (e.key.toLowerCase() === "b") {
+        toggleSuspenseBed();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase, handleStartDraw, handleConfirmWinner, toggleFullscreen, toggleMute, toggleSuspenseBed]);
+
+  const handleLoadCustomAudio = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !soundRef.current) return;
+    const name = soundRef.current.loadCustomTrack(file);
+    setCustomTrackName(name);
+    if (suspenseOn) {
+      soundRef.current.stopSuspenseBed();
+      soundRef.current.startSuspenseBed();
+    }
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      style={{
+        position: "relative",
+        width: "100vw",
+        height: "100vh",
+        overflow: "hidden",
+        background: "radial-gradient(circle at 50% 42%, #0e2a47 0%, #071426 55%, #030812 100%)",
+        color: "#ffffff",
+        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        userSelect: "none",
+      }}
+    >
+      {/* Full-Screen Three.js 3D Stage Canvas */}
+      <div
+        ref={mountRef}
+        style={{
+          position: "absolute",
+          inset: 0,
+          zIndex: 1,
+        }}
+      />
+
+      {/* Top Operator Bar */}
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 20,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          padding: "14px 20px",
+          background: "linear-gradient(180deg, rgba(3,8,18,0.88) 0%, rgba(3,8,18,0) 100%)",
+          opacity: phase === "spinning" || phase === "suspense" ? 0.35 : 1,
+          transition: "opacity 0.35s ease",
+          flexWrap: "wrap",
+        }}
+      >
+        {/* Left: Back + Title */}
+        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <button
+            type="button"
+            onClick={() => router.push("/admin")}
+            style={{
+              background: "rgba(255,255,255,0.1)",
+              color: "#e2e8f0",
+              border: "1px solid rgba(255,255,255,0.18)",
+              borderRadius: "10px",
+              padding: "7px 12px",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            ← Admin
+          </button>
+          <div>
+            <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "#fbbf24", letterSpacing: "0.12em", textTransform: "uppercase" }}>
+              HGF Thanksgiving Party Special
+            </div>
+            <div style={{ fontSize: "1.05rem", fontWeight: 800, color: "#ffffff" }}>
+              Grand Stage Raffle · {eligibleParticipants.length} Eligible Active
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Pool Filter + Audio + Winners + Fullscreen */}
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          {/* Active Pool Filter */}
+          <div
+            style={{
+              display: "flex",
+              background: "rgba(15, 23, 42, 0.72)",
+              border: "1px solid rgba(255,255,255,0.16)",
+              borderRadius: "10px",
+              padding: "3px",
+              gap: "3px",
+            }}
+          >
+            {(
+              [
+                { id: "all", label: `All (${counts.all})` },
+                { id: "Adult", label: `Adults (${counts.adult})` },
+                { id: "Youth", label: `Youth (${counts.youth})` },
+                { id: "Kids", label: `Kids (${counts.kids})` },
+              ] as { id: PoolFilter; label: string }[]
+            ).map((f) => {
+              const active = poolFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  disabled={phase === "spinning" || phase === "suspense"}
+                  onClick={() => setPoolFilter(f.id)}
+                  style={{
+                    background: active ? "#4EB1CB" : "transparent",
+                    color: active ? "#03131f" : "#cbd5e1",
+                    border: "none",
+                    borderRadius: "7px",
+                    padding: "5px 10px",
+                    fontSize: "0.74rem",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Suspense Music Toggle */}
+          <button
+            type="button"
+            onClick={toggleSuspenseBed}
+            style={{
+              background: suspenseOn ? "rgba(251, 191, 36, 0.25)" : "rgba(255,255,255,0.1)",
+              color: suspenseOn ? "#fde68a" : "#e2e8f0",
+              border: suspenseOn ? "1px solid #fbbf24" : "1px solid rgba(255,255,255,0.18)",
+              borderRadius: "10px",
+              padding: "7px 12px",
+              fontSize: "0.76rem",
+              fontWeight: 700,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {suspenseOn ? "Suspense Music: ON" : "Suspense Music: OFF"}
+          </button>
+
+          {/* Optional Custom MP3 Loader */}
+          <input
+            ref={audioInputRef}
+            type="file"
+            accept="audio/mpeg,audio/mp3,audio/wav,audio/*"
+            onChange={handleLoadCustomAudio}
+            style={{ display: "none" }}
+          />
+          <button
+            type="button"
+            onClick={() => audioInputRef.current?.click()}
+            title={customTrackName ? `Loaded: ${customTrackName}` : "Load custom stage MP3"}
+            style={{
+              background: customTrackName ? "rgba(78, 177, 203, 0.25)" : "rgba(255,255,255,0.1)",
+              color: customTrackName ? "#a5f3fc" : "#e2e8f0",
+              border: "1px solid rgba(255,255,255,0.18)",
+              borderRadius: "10px",
+              padding: "7px 12px",
+              fontSize: "0.76rem",
+              fontWeight: 700,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {customTrackName ? "Custom Audio Loaded" : "Load MP3"}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleMute}
+            style={{
+              background: muted ? "rgba(239, 68, 68, 0.25)" : "rgba(255,255,255,0.1)",
+              color: muted ? "#fca5a5" : "#e2e8f0",
+              border: "1px solid rgba(255,255,255,0.18)",
+              borderRadius: "10px",
+              padding: "7px 12px",
+              fontSize: "0.76rem",
+              fontWeight: 700,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {muted ? "Muted" : "Sound ON"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setWinnersDrawerOpen(true)}
+            style={{
+              background: "rgba(255,255,255,0.1)",
+              color: "#fde68a",
+              border: "1px solid rgba(251, 191, 36, 0.35)",
+              borderRadius: "10px",
+              padding: "7px 12px",
+              fontSize: "0.76rem",
+              fontWeight: 800,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Winners ({winnersHistory.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            style={{
+              background: "#4EB1CB",
+              color: "#03131f",
+              border: "none",
+              borderRadius: "10px",
+              padding: "7px 13px",
+              fontSize: "0.76rem",
+              fontWeight: 800,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+          </button>
+        </div>
+      </div>
+
+      {/* Center Stage Focus Area */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          zIndex: 10,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "88px 24px 120px",
+          pointerEvents: "none",
+        }}
+      >
+        {/* Active Prize Pill */}
+        <div
+          style={{
+            background: "rgba(6, 17, 34, 0.78)",
+            border: "1.5px solid rgba(251, 191, 36, 0.65)",
+            borderRadius: "999px",
+            padding: "8px 24px",
+            marginBottom: "22px",
+            boxShadow: "0 0 30px rgba(251, 191, 36, 0.22)",
+            textAlign: "center",
+          }}
+        >
+          <span style={{ fontSize: "0.78rem", fontWeight: 800, color: "#94a3b8", letterSpacing: "0.14em", marginRight: "10px" }}>
+            NOW DRAWING FOR
+          </span>
+          <span style={{ fontSize: "1.15rem", fontWeight: 900, color: "#fde68a", letterSpacing: "0.03em" }}>
+            {activePrizeLabel}
+          </span>
+        </div>
+
+        {/* Loading / Error */}
+        {loading ? (
+          <div style={{ fontSize: "1.2rem", fontWeight: 700, color: "#94d2e8" }}>
+            Loading active church members...
+          </div>
+        ) : loadError ? (
+          <div style={{ fontSize: "1rem", fontWeight: 700, color: "#fca5a5" }}>{loadError}</div>
+        ) : phase === "idle" ? (
+          <div style={{ textAlign: "center", pointerEvents: "auto" }}>
+            <button
+              type="button"
+              onClick={handleStartDraw}
+              disabled={eligibleParticipants.length === 0}
+              style={{
+                background: "linear-gradient(135deg, #f59e0b 0%, #fbbf24 50%, #d97706 100%)",
+                color: "#09111f",
+                border: "2px solid #fef08a",
+                borderRadius: "999px",
+                padding: "18px 46px",
+                fontSize: "1.35rem",
+                fontWeight: 900,
+                letterSpacing: "0.06em",
+                cursor: eligibleParticipants.length === 0 ? "not-allowed" : "pointer",
+                boxShadow: "0 0 45px rgba(251, 191, 36, 0.45), 0 12px 30px rgba(0,0,0,0.45)",
+                opacity: eligibleParticipants.length === 0 ? 0.5 : 1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {eligibleParticipants.length === 0 ? "ALL MEMBERS DRAWN" : "DRAW WINNER"}
+            </button>
+            <div style={{ marginTop: "12px", fontSize: "0.82rem", color: "#94a3b8", fontWeight: 600 }}>
+              Press Spacebar to spin · Press B for coronation suspense music · Press F for Fullscreen
+            </div>
+          </div>
+        ) : phase === "spinning" || phase === "suspense" ? (
+          <div
+            style={{
+              background: "rgba(5, 14, 28, 0.84)",
+              border: phase === "suspense" ? "2px solid #fbbf24" : "2px solid #4EB1CB",
+              borderRadius: "28px",
+              padding: "28px 54px",
+              minWidth: "min(760px, 90vw)",
+              textAlign: "center",
+              boxShadow:
+                phase === "suspense"
+                  ? "0 0 80px rgba(251, 191, 36, 0.55)"
+                  : "0 0 60px rgba(78, 177, 203, 0.4)",
+            }}
+          >
+            <div
+              style={{
+                fontSize: "0.85rem",
+                fontWeight: 800,
+                letterSpacing: "0.22em",
+                color: phase === "suspense" ? "#fde68a" : "#67e8f9",
+                marginBottom: "10px",
+                textTransform: "uppercase",
+              }}
+            >
+              {phase === "suspense" ? "AND THE WINNER IS..." : "SELECTING WINNER..."}
+            </div>
+            <div
+              style={{
+                fontSize: "clamp(2.2rem, 5.5vw, 4.4rem)",
+                fontWeight: 900,
+                color: "#ffffff",
+                lineHeight: 1.15,
+                textShadow: "0 4px 24px rgba(0,0,0,0.6)",
+              }}
+            >
+              {tickerName}
+            </div>
+          </div>
+        ) : (
+          currentWinner && (
+            <div
+              style={{
+                pointerEvents: "auto",
+                background: "linear-gradient(160deg, rgba(10, 26, 48, 0.94) 0%, rgba(12, 48, 72, 0.95) 100%)",
+                border: "2.5px solid #fbbf24",
+                borderRadius: "32px",
+                padding: "32px 48px",
+                maxWidth: "min(780px, 92vw)",
+                width: "100%",
+                textAlign: "center",
+                boxShadow: "0 0 90px rgba(251, 191, 36, 0.45), 0 24px 60px rgba(0,0,0,0.6)",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "0.95rem",
+                  fontWeight: 900,
+                  letterSpacing: "0.24em",
+                  color: "#fde68a",
+                  marginBottom: "18px",
+                  textTransform: "uppercase",
+                }}
+              >
+                CONGRATULATIONS
+              </div>
+
+              {/* Winner Avatar */}
+              <div
+                style={{
+                  width: "118px",
+                  height: "118px",
+                  borderRadius: "50%",
+                  margin: "0 auto 18px",
+                  border: "4px solid #fbbf24",
+                  background: "linear-gradient(135deg, #4EB1CB 0%, #0e7490 100%)",
+                  overflow: "hidden",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  boxShadow: "0 0 36px rgba(251, 191, 36, 0.4)",
+                }}
+              >
+                {currentWinner.profilePicture ? (
+                  <img
+                    src={`/uploads/profile_pictures/${currentWinner.profilePicture}`}
+                    alt={currentWinner.fullName}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : (
+                  <span style={{ fontSize: "2.6rem", fontWeight: 900, color: "#ffffff" }}>
+                    {`${currentWinner.firstName[0] || ""}${currentWinner.lastName[0] || ""}`.toUpperCase()}
+                  </span>
+                )}
+              </div>
+
+              <div
+                style={{
+                  fontSize: "clamp(2.2rem, 5.4vw, 4.2rem)",
+                  fontWeight: 900,
+                  color: "#ffffff",
+                  lineHeight: 1.1,
+                  marginBottom: "10px",
+                  textShadow: "0 4px 20px rgba(0,0,0,0.5)",
+                }}
+              >
+                {currentWinner.fullName}
+              </div>
+
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "10px", marginBottom: "26px" }}>
+                <span
+                  style={{
+                    background: "rgba(78, 177, 203, 0.22)",
+                    border: "1px solid #4EB1CB",
+                    color: "#a5f3fc",
+                    borderRadius: "999px",
+                    padding: "5px 14px",
+                    fontSize: "0.85rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  {currentWinner.ageGroup}
+                </span>
+                <span
+                  style={{
+                    background: "rgba(251, 191, 36, 0.22)",
+                    border: "1px solid #fbbf24",
+                    color: "#fde68a",
+                    borderRadius: "999px",
+                    padding: "5px 16px",
+                    fontSize: "0.9rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  Won: {activePrizeLabel}
+                </span>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={handleConfirmWinner}
+                  style={{
+                    background: "linear-gradient(135deg, #4EB1CB 0%, #0e7490 100%)",
+                    color: "#ffffff",
+                    border: "none",
+                    borderRadius: "12px",
+                    padding: "13px 28px",
+                    fontSize: "0.98rem",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Confirm Winner &amp; Next Draw
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedrawNotPresent}
+                  style={{
+                    background: "rgba(255,255,255,0.1)",
+                    color: "#e2e8f0",
+                    border: "1px solid rgba(255,255,255,0.25)",
+                    borderRadius: "12px",
+                    padding: "13px 22px",
+                    fontSize: "0.92rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Skip (Not Present)
+                </button>
+              </div>
+            </div>
+          )
+        )}
+      </div>
+
+      {/* Bottom Prize Selector Bar */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: 0,
+          left: 0,
+          right: 0,
+          zIndex: 20,
+          padding: "14px 20px 18px",
+          background: "linear-gradient(0deg, rgba(3,8,18,0.92) 0%, rgba(3,8,18,0) 100%)",
+          opacity: phase === "spinning" || phase === "suspense" ? 0.25 : 1,
+          transition: "opacity 0.35s ease",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            overflowX: "auto",
+            paddingBottom: "4px",
+            scrollbarWidth: "none",
+          }}
+        >
+          {DEFAULT_PRIZES.map((prize) => {
+            const active = !customPrize.trim() && selectedPrize === prize;
+            return (
+              <button
+                key={prize}
+                type="button"
+                disabled={phase === "spinning" || phase === "suspense"}
+                onClick={() => {
+                  setCustomPrize("");
+                  setSelectedPrize(prize);
+                }}
+                style={{
+                  background: active ? "#fbbf24" : "rgba(15, 23, 42, 0.78)",
+                  color: active ? "#09111f" : "#e2e8f0",
+                  border: active ? "1px solid #fef08a" : "1px solid rgba(255,255,255,0.18)",
+                  borderRadius: "999px",
+                  padding: "7px 14px",
+                  fontSize: "0.78rem",
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                {prize}
+              </button>
+            );
+          })}
+          <input
+            type="text"
+            value={customPrize}
+            onChange={(e) => setCustomPrize(e.target.value)}
+            placeholder="Custom prize..."
+            style={{
+              background: "rgba(15, 23, 42, 0.85)",
+              color: "#ffffff",
+              border: "1px solid rgba(78, 177, 203, 0.5)",
+              borderRadius: "999px",
+              padding: "7px 14px",
+              fontSize: "0.78rem",
+              outline: "none",
+              minWidth: "150px",
+              flexShrink: 0,
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Winners History Slide-Out Drawer */}
+      {winnersDrawerOpen && (
+        <div
+          onClick={() => setWinnersDrawerOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 50,
+            background: "rgba(0,0,0,0.55)",
+            display: "flex",
+            justifyContent: "flex-end",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "min(400px, 92vw)",
+              height: "100%",
+              background: "#0b192c",
+              borderLeft: "1px solid rgba(255,255,255,0.14)",
+              padding: "20px",
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
+              <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 800, color: "#fde68a" }}>
+                Tonight&apos;s Winners ({winnersHistory.length})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setWinnersDrawerOpen(false)}
+                style={{
+                  background: "rgba(255,255,255,0.1)",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "8px",
+                  width: "32px",
+                  height: "32px",
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: "10px" }}>
+              {winnersHistory.length === 0 ? (
+                <p style={{ color: "#94a3b8", fontSize: "0.85rem" }}>No winners drawn yet.</p>
+              ) : (
+                winnersHistory.map((w, idx) => (
+                  <div
+                    key={w.id}
+                    style={{
+                      background: "rgba(255,255,255,0.06)",
+                      border: "1px solid rgba(255,255,255,0.1)",
+                      borderRadius: "12px",
+                      padding: "10px 12px",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                      <strong style={{ fontSize: "0.9rem", color: "#ffffff" }}>
+                        #{winnersHistory.length - idx} {w.participant.fullName}
+                      </strong>
+                      <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>{w.drawnAt}</span>
+                    </div>
+                    <div style={{ fontSize: "0.78rem", color: "#fde68a", fontWeight: 700, marginTop: "3px" }}>
+                      {w.prize}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {(wonIds.size > 0 || skippedIds.size > 0) && (
+              <button
+                type="button"
+                onClick={() => setResetConfirmOpen(true)}
+                style={{
+                  marginTop: "12px",
+                  background: "rgba(239, 68, 68, 0.2)",
+                  color: "#fca5a5",
+                  border: "1px solid rgba(239, 68, 68, 0.45)",
+                  borderRadius: "10px",
+                  padding: "10px 14px",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Reset Raffle Pool
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={resetConfirmOpen}
+        title="Reset Raffle Pool"
+        message="This clears the winners list and returns all active members back into the draw pool."
+        confirmLabel="Reset Pool"
+        confirmColor="#ef4444"
+        onConfirm={() => {
+          setWonIds(new Set());
+          setSkippedIds(new Set());
+          setWinnersHistory([]);
+          setCurrentWinner(null);
+          setPhase("idle");
+          setResetConfirmOpen(false);
+          setWinnersDrawerOpen(false);
+        }}
+        onCancel={() => setResetConfirmOpen(false)}
+      />
+    </div>
+  );
+}

@@ -1,3 +1,11 @@
+## [v2.108.0] — 2026-12-07
+### Added
+- **Full-Screen Three.js 3D Stage Raffle App (`app/raffle/page.tsx`, `components/raffle/StageRaffle3D.tsx`, `lib/raffleAudio.ts`, `app/api/admin/raffle/participants/route.ts`, `app/admin/page.tsx`)**:
+  - Built a standalone, full-screen Three.js 3D stage raffle experience at `/raffle` (protected for `admin`, `moderator`, and `multimedia`, with a 1-click launch button on `/admin`).
+  - Pulls all active church members using the exact Admin Analytics active-member segmentation (`status === "active"` or `status === "approved"` with ≥2 attendances and latest attendance within 30 days, excluding system placeholder accounts), with live `All Active` / `Adults` / `Youth` / `Kids` pool filtering.
+  - Added a built-in Web Audio API Stage Sound Engine (`StageSoundEngine`) featuring a toggleable coronation-style suspense underscore, accelerating snare + timpani drum roll with breathless silence right before the reveal, triumphant brass fanfare + chimes, and a **Load MP3** option for any custom local track.
+  - Includes preloaded Thanksgiving raffle prizes (Statement T-Shirts, Statement Caps, Wireless Headphones, Speakers w/ Mic, Solar Work Lights, Hair Clipper Sets, Handheld Fans, Power Banks, Character Lunch Bags, Plush Bath Towels, Umbrellas + custom prize input), 3D confetti burst, Confirm/Skip controls, Winners History drawer, and keyboard shortcuts (`Space`, `Enter`, `F`, `M`, `B`).
+
 ## [v2.107.2] — 2026-12-07
 ### Added
 - **Editable Quiz Hub Cover Photo (`lib/quiz-settings.ts`, `app/api/quiz/admin/settings/route.ts`, `app/(app)/quiz/hub/page.tsx`)**:

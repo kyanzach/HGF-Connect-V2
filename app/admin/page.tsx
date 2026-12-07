@@ -176,13 +176,32 @@ export default async function AdminDashboardPage() {
   return (
     <div style={{ padding: "2rem 2.5rem" }}>
       {/* Header */}
-      <div style={{ marginBottom: "2rem" }}>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.02em" }}>
-          Dashboard
-        </h1>
-        <p style={{ color: "#64748b", marginTop: "0.25rem" }}>
-          Welcome back, {(session?.user as any)?.firstName}! Here&apos;s what&apos;s happening today.
-        </p>
+      <div style={{ marginBottom: "2rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
+        <div>
+          <h1 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.02em", margin: 0 }}>
+            Dashboard
+          </h1>
+          <p style={{ color: "#64748b", marginTop: "0.25rem", marginBottom: 0 }}>
+            Welcome back, {(session?.user as any)?.firstName}! Here&apos;s what&apos;s happening today.
+          </p>
+        </div>
+        <Link
+          href="/raffle"
+          style={{
+            background: "linear-gradient(135deg, #0f172a 0%, #0e7490 100%)",
+            color: "#ffffff",
+            border: "1px solid #4EB1CB",
+            borderRadius: "10px",
+            padding: "0.65rem 1.2rem",
+            fontSize: "0.85rem",
+            fontWeight: 700,
+            textDecoration: "none",
+            whiteSpace: "nowrap",
+            boxShadow: "0 4px 12px rgba(14, 116, 144, 0.2)",
+          }}
+        >
+          Launch 3D Stage Raffle →
+        </Link>
       </div>
 
       {/* Stats Grid */}
