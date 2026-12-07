@@ -335,7 +335,7 @@ export default function MemberQuizPage() {
           setInfoModal({
             open: true,
             title: "Quiz Week Completed! 🎉",
-            message: "This weekly challenge has already ended. Don't worry! You can check all past quizzes, review correct answers, and track your personal analytics in the Quiz Hub."
+            message: "This weekly challenge has already ended. Don't worry! You can check all past quizzes, review correct answers, and track your progress in the Quiz Hub."
           });
           return;
         }
@@ -463,7 +463,7 @@ export default function MemberQuizPage() {
           </div>
           <div style={{ textAlign: "left" }}>
             <h1 style={{ fontSize: "0.95rem", fontWeight: 800, color: "#0f172a", margin: 0 }}>HGF Quiz for Christ Page</h1>
-            <span style={{ fontSize: "0.75rem", color: PRIMARY, fontWeight: 700 }}>View My Analytics →</span>
+            <span style={{ fontSize: "0.75rem", color: PRIMARY, fontWeight: 700 }}>View My Progress →</span>
           </div>
         </button>
 

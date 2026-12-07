@@ -135,9 +135,47 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
   const [isPinned, setIsPinned] = useState<boolean>(Boolean(post.isPinned));
   const [pinLoading, setPinLoading] = useState(false);
 
+  // Local editable post state so edits appear immediately without full reload
+  const [localContent, setLocalContent] = useState<string | null | undefined>(post.content);
+  const [localImageUrl, setLocalImageUrl] = useState<string | null | undefined>(post.imageUrl);
+  const [localPhotos, setLocalPhotos] = useState<{ id: number; photoPath: string; sortOrder: number }[]>(
+    post.photos ?? []
+  );
+
   useEffect(() => {
     setIsPinned(Boolean(post.isPinned));
   }, [post.isPinned]);
+
+  useEffect(() => {
+    setLocalContent(post.content);
+  }, [post.content]);
+
+  useEffect(() => {
+    setLocalImageUrl(post.imageUrl);
+  }, [post.imageUrl]);
+
+  useEffect(() => {
+    setLocalPhotos(post.photos ?? []);
+  }, [post.photos]);
+
+  // Edit Post modal state
+  const [editOpen, setEditOpen] = useState(false);
+  const [editContent, setEditContent] = useState("");
+  const [editPhotoFile, setEditPhotoFile] = useState<File | null>(null);
+  const [editPhotoPreview, setEditPhotoPreview] = useState<string | null>(null);
+  const [editRemovePhoto, setEditRemovePhoto] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState("");
+  const editFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (editOpen) {
+      document.body.classList.add("hgf-modal-open");
+      return () => {
+        document.body.classList.remove("hgf-modal-open");
+      };
+    }
+  }, [editOpen]);
   const [reactions, setReactions] = useState<any[]>(post.likes ?? []);
   const [commentCount, setCommentCount] = useState(post._count?.comments ?? 0);
   const [latestComments, setLatestComments] = useState<any[]>(post.latestComments ?? []);
@@ -423,6 +461,7 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
   const isOwnPost = session?.user?.id === String(post.author.id);
   const isAdminOrMod = session?.user?.role === "admin" || session?.user?.role === "moderator";
   const canDelete = isOwnPost || isAdminOrMod;
+  const canEdit = canDelete && post.type !== "BIRTHDAY_MONTHLY" && post.type !== "BIRTHDAY_DAILY";
 
   // Parse birthday data if applicable
   let monthlyData: { month: string; celebrants: any[] } | null = null;
@@ -581,6 +620,105 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
     setMenuOpen(false);
   }
 
+  function resolveDisplayPhotoSrc(imgUrl?: string | null, photosArr?: { photoPath: string }[]): string | null {
+    if (imgUrl && !imgUrl.startsWith("bg:")) {
+      if (imgUrl.startsWith("http") || imgUrl.startsWith("/")) return imgUrl;
+      if (imgUrl.startsWith("uploads/")) return `/${imgUrl}`;
+      return `/uploads/${imgUrl}`;
+    }
+    if (photosArr && photosArr.length > 0) {
+      const p = photosArr[0].photoPath;
+      if (p.startsWith("http") || p.startsWith("/")) return p;
+      return `/uploads/posts/${p}`;
+    }
+    return null;
+  }
+
+  function handleOpenEdit() {
+    setMenuOpen(false);
+    setEditContent(localContent ?? "");
+    setEditPhotoFile(null);
+    setEditPhotoPreview(resolveDisplayPhotoSrc(localImageUrl, localPhotos));
+    setEditRemovePhoto(false);
+    setEditError("");
+    setEditOpen(true);
+  }
+
+  function handleEditFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(file.type)) {
+      setEditError("Please choose a JPG, PNG, or WebP image.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setEditError("Image must be 10 MB or smaller.");
+      return;
+    }
+    setEditError("");
+    setEditPhotoFile(file);
+    setEditPhotoPreview(URL.createObjectURL(file));
+    setEditRemovePhoto(false);
+  }
+
+  async function handleSaveEdit() {
+    if (editSaving) return;
+    setEditSaving(true);
+    setEditError("");
+    try {
+      let nextImageUrl: string | null | undefined = undefined;
+      let clearPhotos = false;
+
+      if (editPhotoFile) {
+        const fd = new FormData();
+        fd.append("file", editPhotoFile);
+        const upRes = await fetch("/api/posts/upload", { method: "POST", body: fd });
+        const upData = await upRes.json().catch(() => ({}));
+        if (!upRes.ok || !upData.photoPath) {
+          throw new Error(upData.error || "Failed to upload photo");
+        }
+        nextImageUrl = `/uploads/posts/${upData.photoPath}`;
+        clearPhotos = true;
+      } else if (editRemovePhoto) {
+        nextImageUrl = null;
+        clearPhotos = true;
+      }
+
+      const payload: Record<string, any> = {
+        content: editContent,
+      };
+      if (nextImageUrl !== undefined) {
+        payload.imageUrl = nextImageUrl;
+      }
+      if (clearPhotos) {
+        payload.clearPhotos = true;
+      }
+
+      const res = await fetch(`/api/posts/${post.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to save changes");
+      }
+
+      setLocalContent(data.post?.content ?? editContent);
+      if (nextImageUrl !== undefined) {
+        setLocalImageUrl(data.post?.imageUrl ?? nextImageUrl);
+      }
+      if (clearPhotos) {
+        setLocalPhotos([]);
+      }
+      setEditOpen(false);
+    } catch (err: any) {
+      setEditError(err?.message || "Failed to update post");
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
   async function handleTogglePin() {
     if (pinLoading) return;
     setMenuOpen(false);
@@ -710,6 +848,14 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
               <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", background: "white", borderRadius: "12px", boxShadow: "0 4px 20px rgba(0,0,0,0.15)", minWidth: 160, zIndex: 11, overflow: "hidden" }}>
                 <button onClick={() => { setMenuOpen(false); window.location.href = isQuizPost ? "/quiz/hub" : isChurchPost ? "/church" : `/member/${post.author.id}`; }} style={menuItemStyle}>👤 {isQuizPost ? "View Brand Hub" : isChurchPost ? "View Church Page" : "View Profile"}</button>
                 <button onClick={() => { setMenuOpen(false); setCommentsOpen(true); }} style={menuItemStyle}>💬 View Comments</button>
+                {canEdit && (
+                  <button
+                    onClick={handleOpenEdit}
+                    style={{ ...menuItemStyle, color: "#0f172a", fontWeight: 600 }}
+                  >
+                    Edit Post
+                  </button>
+                )}
                 {isAdminOrMod && (
                   <button
                     onClick={handleTogglePin}
@@ -840,7 +986,7 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
           );
         })() : (
           <>
-            {post.imageUrl && post.imageUrl.startsWith("bg:") ? (
+            {localImageUrl && localImageUrl.startsWith("bg:") ? (
               <div
                 style={{
                   margin: "0 0.75rem 0.5rem",
@@ -853,7 +999,7 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
                   boxSizing: "border-box",
                   textAlign: "center",
                   wordBreak: "break-word",
-                  ...getPostBgStyle(post.imageUrl),
+                  ...getPostBgStyle(localImageUrl),
                 }}
               >
                 <div style={{
@@ -863,18 +1009,18 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
                   textShadow: "0 1px 4px rgba(0,0,0,0.3)",
                   whiteSpace: "pre-line",
                 }}>
-                  {post.content}
+                  {localContent}
                 </div>
               </div>
             ) : (
-              post.content && post.type !== "BIRTHDAY_MONTHLY" && post.type !== "BIRTHDAY_DAILY" && (
+              localContent && post.type !== "BIRTHDAY_MONTHLY" && post.type !== "BIRTHDAY_DAILY" && (
                 <ExpandableCaption
-                  text={post.content}
+                  text={localContent}
                   maxLines={
                     isPinned
                       ? 9
-                      : (post.imageUrl && !post.imageUrl.startsWith("bg:")) ||
-                        (post.photos && post.photos.length > 0) ||
+                      : (localImageUrl && !localImageUrl.startsWith("bg:")) ||
+                        (localPhotos && localPhotos.length > 0) ||
                         post.linkUrl
                         ? 3
                         : 5
@@ -1220,7 +1366,7 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
 
             {/* Image or Video Player */}
             {post.type === "QUIZ_ANNOUNCEMENT" ? (() => {
-              const youtubeVideoId = extractYoutubeIdFromThumbnail(post.imageUrl);
+              const youtubeVideoId = extractYoutubeIdFromThumbnail(localImageUrl);
               if (youtubeVideoId) {
                 return (
                   <div style={{ margin: "0.25rem 0" }}>
@@ -1228,8 +1374,8 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
                   </div>
                 );
               }
-              return post.imageUrl && !post.imageUrl.startsWith("bg:") ? (() => {
-                const src = post.imageUrl.startsWith("http") || post.imageUrl.startsWith("/") ? post.imageUrl : `/uploads/${post.imageUrl}`;
+              return localImageUrl && !localImageUrl.startsWith("bg:") ? (() => {
+                const src = localImageUrl.startsWith("http") || localImageUrl.startsWith("/") ? localImageUrl : `/uploads/${localImageUrl}`;
                 return (
                   <div style={{ width: "100%", background: "#f8fafc" }}>
                     <img
@@ -1244,12 +1390,12 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
               })() : null;
             })() : (
               <>
-                {post.imageUrl && !post.imageUrl.startsWith("bg:") && (() => {
-                  const src = post.imageUrl.startsWith("http") || post.imageUrl.startsWith("/")
-                    ? post.imageUrl
-                    : post.imageUrl.startsWith("uploads/")
-                    ? `/${post.imageUrl}`
-                    : `/uploads/${post.imageUrl}`;
+                {localImageUrl && !localImageUrl.startsWith("bg:") && (() => {
+                  const src = localImageUrl.startsWith("http") || localImageUrl.startsWith("/")
+                    ? localImageUrl
+                    : localImageUrl.startsWith("uploads/")
+                    ? `/${localImageUrl}`
+                    : `/uploads/${localImageUrl}`;
                   return (
                     <div style={{ width: "100%", background: "#f8fafc" }}>
                       <img
@@ -1263,8 +1409,8 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
                   );
                 })()}
 
-                {post.photos && post.photos.length === 1 && (() => {
-                  const photo = post.photos[0];
+                {localPhotos && localPhotos.length === 1 && (() => {
+                  const photo = localPhotos[0];
                   const src = photo.photoPath.startsWith("http") || photo.photoPath.startsWith("/")
                     ? photo.photoPath
                     : `/uploads/posts/${photo.photoPath}`;
@@ -1281,7 +1427,7 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
                   );
                 })()}
 
-                {post.photos && post.photos.length > 1 && (
+                {localPhotos && localPhotos.length > 1 && (
                   <div style={{ margin: "0.25rem 0", width: "100%" }}>
                     <div
                       className="no-scrollbar"
@@ -1294,7 +1440,7 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
                         scrollbarWidth: "none",
                       }}
                     >
-                      {post.photos.map((photo, i) => {
+                      {localPhotos.map((photo, i) => {
                         const src = photo.photoPath.startsWith("http") || photo.photoPath.startsWith("/")
                           ? photo.photoPath
                           : `/uploads/posts/${photo.photoPath}`;
@@ -1892,6 +2038,240 @@ export default function PostCard({ post, onPinChange }: PostCardProps) {
         onConfirm={() => setInfoModal({ open: false, title: "", message: "" })}
         onCancel={() => setInfoModal({ open: false, title: "", message: "" })}
       />
+
+      {/* Edit Post Modal */}
+      {editOpen && (
+        <div
+          onClick={() => {
+            if (!editSaving) setEditOpen(false);
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(15, 23, 42, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#ffffff",
+              borderRadius: "16px",
+              width: "100%",
+              maxWidth: "520px",
+              maxHeight: "88vh",
+              overflowY: "auto",
+              padding: "20px",
+              boxShadow: "0 20px 60px rgba(0,0,0,0.22)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
+              <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 800, color: "#0f172a" }}>
+                Edit Post
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!editSaving) setEditOpen(false);
+                }}
+                aria-label="Close"
+                style={{
+                  background: "#f1f5f9",
+                  border: "none",
+                  borderRadius: "8px",
+                  width: "32px",
+                  height: "32px",
+                  fontSize: "1rem",
+                  color: "#475569",
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            {/* Caption */}
+            <div style={{ marginBottom: "14px" }}>
+              <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, color: "#64748b", marginBottom: "6px" }}>
+                Caption
+              </label>
+              <textarea
+                value={editContent}
+                onChange={(e) => setEditContent(e.target.value)}
+                rows={7}
+                placeholder="Write your caption..."
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  borderRadius: "10px",
+                  border: "1px solid #cbd5e1",
+                  padding: "10px 12px",
+                  fontSize: "0.9rem",
+                  color: "#0f172a",
+                  fontFamily: "inherit",
+                  lineHeight: 1.5,
+                  resize: "vertical",
+                  outline: "none",
+                }}
+              />
+              <div style={{ fontSize: "0.72rem", color: "#94a3b8", marginTop: "4px" }}>
+                Supports **bold**, *italic*, and - bullet lines.
+              </div>
+            </div>
+
+            {/* Attached Photo */}
+            <div style={{ marginBottom: "14px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
+                <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b" }}>
+                  Attached Photo
+                </label>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <input
+                    ref={editFileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleEditFileSelect}
+                    style={{ display: "none" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => editFileInputRef.current?.click()}
+                    disabled={editSaving}
+                    style={{
+                      background: "#ecfeff",
+                      color: "#0e7490",
+                      border: "1px solid #bae6fd",
+                      borderRadius: "8px",
+                      padding: "6px 12px",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {editPhotoPreview ? "Replace Photo" : "Add Photo"}
+                  </button>
+                  {editPhotoPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditPhotoFile(null);
+                        setEditPhotoPreview(null);
+                        setEditRemovePhoto(true);
+                        if (editFileInputRef.current) editFileInputRef.current.value = "";
+                      }}
+                      disabled={editSaving}
+                      style={{
+                        background: "#fef2f2",
+                        color: "#dc2626",
+                        border: "1px solid #fecaca",
+                        borderRadius: "8px",
+                        padding: "6px 12px",
+                        fontSize: "0.78rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {editPhotoPreview ? (
+                <div
+                  style={{
+                    borderRadius: "12px",
+                    overflow: "hidden",
+                    border: "1px solid #e2e8f0",
+                    background: "#f8fafc",
+                  }}
+                >
+                  <img
+                    src={editPhotoPreview}
+                    alt="Post preview"
+                    style={{ width: "100%", height: "auto", display: "block" }}
+                  />
+                </div>
+              ) : (
+                <div
+                  style={{
+                    borderRadius: "12px",
+                    border: "1px dashed #cbd5e1",
+                    padding: "16px",
+                    textAlign: "center",
+                    fontSize: "0.8rem",
+                    color: "#94a3b8",
+                  }}
+                >
+                  No photo attached.
+                </div>
+              )}
+            </div>
+
+            {editError && (
+              <div
+                style={{
+                  background: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  color: "#dc2626",
+                  borderRadius: "10px",
+                  padding: "8px 12px",
+                  fontSize: "0.82rem",
+                  marginBottom: "12px",
+                }}
+              >
+                {editError}
+              </div>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", paddingTop: "6px" }}>
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                disabled={editSaving}
+                style={{
+                  background: "#f1f5f9",
+                  color: "#334155",
+                  border: "none",
+                  borderRadius: "8px",
+                  padding: "0.625rem 1.25rem",
+                  fontSize: "0.85rem",
+                  fontWeight: 700,
+                  cursor: editSaving ? "not-allowed" : "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveEdit}
+                disabled={editSaving}
+                style={{
+                  background: PRIMARY,
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "8px",
+                  padding: "0.625rem 1.25rem",
+                  fontSize: "0.85rem",
+                  fontWeight: 700,
+                  cursor: editSaving ? "not-allowed" : "pointer",
+                  opacity: editSaving ? 0.7 : 1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {editSaving ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       <ConfirmModal

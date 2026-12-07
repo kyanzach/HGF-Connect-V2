@@ -1,3 +1,11 @@
+## [v2.107.1] — 2026-12-07
+### Added / Changed
+- **Edit Post & Replace Attached Photo (`app/api/posts/[id]/route.ts`, `components/feed/PostCard.tsx`)**:
+  - Extended `PATCH /api/posts/[id]` so post authors and admins/moderators can update a post's caption and replace or remove its attached photo (uploaded via `POST /api/posts/upload` Sharp → WebP pipeline).
+  - Added **Edit Post** to the `•••` post menu with a clean modal supporting rich-text caption editing, live photo preview, Replace/Add/Remove photo, and immediate UI updates (with `hgf-modal-open` mobile bottom-dock protection).
+- **Friendlier Quiz Hub Tab Label (`app/(app)/quiz/hub/page.tsx`, `app/(app)/quiz/page.tsx`)**:
+  - Renamed the personal stats tab from **My Analytics** to **My Progress** so it feels warm, non-technical, and clear for all church members.
+
 ## [v2.107.0] — 2026-12-07
 ### Added / Changed
 - **Quiz for Christ Grand Prizes & Giveaway Hub (`app/(app)/quiz/hub/page.tsx`, `app/(app)/quiz/page.tsx`, `public/quiz-grand-prizes-banner.webp`)**:

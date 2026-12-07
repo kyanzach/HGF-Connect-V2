@@ -558,7 +558,7 @@ export default function QuizHubPage() {
             whiteSpace: "nowrap",
           }}
         >
-          My Analytics
+          My Progress
         </button>
       </div>
 
