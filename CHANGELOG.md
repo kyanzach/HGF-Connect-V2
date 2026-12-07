@@ -1,3 +1,10 @@
+## [v2.109.1] — 2026-12-07
+### Improved
+- **Joyful Christmas Music, Top Auto-Hide Prize Picker & Password-Protected Reset (`lib/raffleAudio.ts`, `components/raffle/StageRaffle3D.tsx`)**:
+  - Replaced dark suspense underscore with cheerful, bright major-key **Christmas Music** (festive celesta bells, warm major chords, and sleigh bells), upgraded the spin build-up with bright ascending chimes + snare + sleigh bells, and made the winner reveal a joyful celebratory fanfare.
+  - Moved the prize selector above the stage as a sleek popover triggered by clicking the `NOW DRAWING FOR` pill, auto-hiding as soon as a prize or custom prize is selected.
+  - Persisted winners history & drawn pool in `localStorage` with a **Copy List** button in the Winners drawer and a password-protected **Reset Raffle Pool** modal (`Godisgood`) for safe stage testing and resets.
+
 ## [v2.109.0] — 2026-12-07
 ### Added
 - **Super-Admin-Only Live Quiz Analytics Radar (`app/(app)/quiz/admin/live/page.tsx`, `app/api/quiz/admin/live-analytics/route.ts`, `app/api/quiz/presence/route.ts`, `lib/quizPresence.ts`, `app/(app)/quiz/hub/page.tsx`, `app/(app)/quiz/page.tsx`, `app/(app)/quiz/admin/page.tsx`)**:

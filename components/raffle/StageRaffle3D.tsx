@@ -4,7 +4,6 @@ import React, { useEffect, useRef, useState, useMemo, useCallback } from "react"
 import * as THREE from "three";
 import { useRouter } from "next/navigation";
 import { StageSoundEngine } from "@/lib/raffleAudio";
-import ConfirmModal from "@/components/ConfirmModal";
 
 interface RaffleParticipant {
   id: number;
@@ -104,15 +103,46 @@ export default function StageRaffle3D() {
   const [tickerName, setTickerName] = useState<string>("");
   const [currentWinner, setCurrentWinner] = useState<RaffleParticipant | null>(null);
   const [winnersDrawerOpen, setWinnersDrawerOpen] = useState(false);
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [prizePickerOpen, setPrizePickerOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetPasswordError, setResetPasswordError] = useState("");
+  const [copiedList, setCopiedList] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Audio state
   const soundRef = useRef<StageSoundEngine | null>(null);
-  const [suspenseOn, setSuspenseOn] = useState(false);
+  const [christmasMusicOn, setChristmasMusicOn] = useState(false);
   const [muted, setMuted] = useState(false);
   const [customTrackName, setCustomTrackName] = useState<string | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Restore saved raffle winners/state from localStorage so refreshes never lose progress
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("hgf_stage_raffle_state_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.wonIds)) setWonIds(new Set(parsed.wonIds));
+        if (Array.isArray(parsed.skippedIds)) setSkippedIds(new Set(parsed.skippedIds));
+        if (Array.isArray(parsed.winnersHistory)) setWinnersHistory(parsed.winnersHistory);
+      }
+    } catch {}
+  }, []);
+
+  // Persist raffle state whenever winners change
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "hgf_stage_raffle_state_v1",
+        JSON.stringify({
+          wonIds: Array.from(wonIds),
+          skippedIds: Array.from(skippedIds),
+          winnersHistory,
+        })
+      );
+    } catch {}
+  }, [wonIds, skippedIds, winnersHistory]);
 
   // Three.js refs
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -500,16 +530,16 @@ export default function StageRaffle3D() {
     setPhase("idle");
   }, [currentWinner]);
 
-  const toggleSuspenseBed = useCallback(() => {
+  const toggleChristmasMusic = useCallback(() => {
     if (!soundRef.current) return;
-    if (suspenseOn) {
-      soundRef.current.stopSuspenseBed();
-      setSuspenseOn(false);
+    if (christmasMusicOn) {
+      soundRef.current.stopChristmasMusic();
+      setChristmasMusicOn(false);
     } else {
-      soundRef.current.startSuspenseBed();
-      setSuspenseOn(true);
+      soundRef.current.startChristmasMusic();
+      setChristmasMusicOn(true);
     }
-  }, [suspenseOn]);
+  }, [christmasMusicOn]);
 
   const toggleMute = useCallback(() => {
     const next = !muted;
@@ -547,22 +577,54 @@ export default function StageRaffle3D() {
       } else if (e.key.toLowerCase() === "m") {
         toggleMute();
       } else if (e.key.toLowerCase() === "b") {
-        toggleSuspenseBed();
+        toggleChristmasMusic();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [phase, handleStartDraw, handleConfirmWinner, toggleFullscreen, toggleMute, toggleSuspenseBed]);
+  }, [phase, handleStartDraw, handleConfirmWinner, toggleFullscreen, toggleMute, toggleChristmasMusic]);
 
   const handleLoadCustomAudio = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !soundRef.current) return;
     const name = soundRef.current.loadCustomTrack(file);
     setCustomTrackName(name);
-    if (suspenseOn) {
-      soundRef.current.stopSuspenseBed();
-      soundRef.current.startSuspenseBed();
+    if (christmasMusicOn) {
+      soundRef.current.stopChristmasMusic();
+      soundRef.current.startChristmasMusic();
     }
+  };
+
+  const handlePasswordResetSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (resetPassword.trim() !== "Godisgood") {
+      setResetPasswordError("Incorrect password. Please try again.");
+      return;
+    }
+    setWonIds(new Set());
+    setSkippedIds(new Set());
+    setWinnersHistory([]);
+    setCurrentWinner(null);
+    setPhase("idle");
+    setResetPassword("");
+    setResetPasswordError("");
+    setResetModalOpen(false);
+    setWinnersDrawerOpen(false);
+    try {
+      window.localStorage.removeItem("hgf_stage_raffle_state_v1");
+    } catch {}
+  };
+
+  const handleCopyWinnersList = () => {
+    const text = winnersHistory
+      .slice()
+      .reverse()
+      .map((w, i) => `${i + 1}. ${w.participant.fullName} — ${w.prize} (${w.drawnAt})`)
+      .join("\n");
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopiedList(true);
+      window.setTimeout(() => setCopiedList(false), 2000);
+    });
   };
 
   return (
@@ -683,14 +745,14 @@ export default function StageRaffle3D() {
             })}
           </div>
 
-          {/* Suspense Music Toggle */}
+          {/* Christmas Music Toggle */}
           <button
             type="button"
-            onClick={toggleSuspenseBed}
+            onClick={toggleChristmasMusic}
             style={{
-              background: suspenseOn ? "rgba(251, 191, 36, 0.25)" : "rgba(255,255,255,0.1)",
-              color: suspenseOn ? "#fde68a" : "#e2e8f0",
-              border: suspenseOn ? "1px solid #fbbf24" : "1px solid rgba(255,255,255,0.18)",
+              background: christmasMusicOn ? "rgba(251, 191, 36, 0.25)" : "rgba(255,255,255,0.1)",
+              color: christmasMusicOn ? "#fde68a" : "#e2e8f0",
+              border: christmasMusicOn ? "1px solid #fbbf24" : "1px solid rgba(255,255,255,0.18)",
               borderRadius: "10px",
               padding: "7px 12px",
               fontSize: "0.76rem",
@@ -699,7 +761,7 @@ export default function StageRaffle3D() {
               whiteSpace: "nowrap",
             }}
           >
-            {suspenseOn ? "Suspense Music: ON" : "Suspense Music: OFF"}
+            {christmasMusicOn ? "Christmas Music: ON" : "Christmas Music: OFF"}
           </button>
 
           {/* Optional Custom MP3 Loader */}
@@ -785,6 +847,123 @@ export default function StageRaffle3D() {
         </div>
       </div>
 
+      {/* Top Prize Picker Bar (Above Stage — auto-hides once a prize is selected) */}
+      {prizePickerOpen && phase !== "spinning" && phase !== "suspense" && (
+        <div
+          style={{
+            position: "absolute",
+            top: "68px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 30,
+            width: "min(960px, 94vw)",
+            background: "rgba(6, 17, 34, 0.96)",
+            border: "1.5px solid rgba(251, 191, 36, 0.55)",
+            borderRadius: "18px",
+            padding: "14px 16px",
+            boxShadow: "0 18px 50px rgba(0, 0, 0, 0.65)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
+            <span style={{ fontSize: "0.78rem", fontWeight: 800, color: "#fde68a", letterSpacing: "0.08em", textTransform: "uppercase" }}>
+              Select Prize to Draw
+            </span>
+            <button
+              type="button"
+              onClick={() => setPrizePickerOpen(false)}
+              style={{
+                background: "rgba(255,255,255,0.1)",
+                color: "#e2e8f0",
+                border: "none",
+                borderRadius: "8px",
+                padding: "4px 10px",
+                fontSize: "0.76rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Close
+            </button>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+            {DEFAULT_PRIZES.map((prize) => {
+              const active = !customPrize.trim() && selectedPrize === prize;
+              return (
+                <button
+                  key={prize}
+                  type="button"
+                  onClick={() => {
+                    setCustomPrize("");
+                    setSelectedPrize(prize);
+                    setPrizePickerOpen(false);
+                  }}
+                  style={{
+                    background: active ? "#fbbf24" : "rgba(15, 23, 42, 0.85)",
+                    color: active ? "#09111f" : "#e2e8f0",
+                    border: active ? "1px solid #fef08a" : "1px solid rgba(255,255,255,0.18)",
+                    borderRadius: "999px",
+                    padding: "7px 14px",
+                    fontSize: "0.8rem",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {prize}
+                </button>
+              );
+            })}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (customPrize.trim()) {
+                setPrizePickerOpen(false);
+              }
+            }}
+            style={{ display: "flex", gap: "8px" }}
+          >
+            <input
+              type="text"
+              value={customPrize}
+              onChange={(e) => setCustomPrize(e.target.value)}
+              placeholder="Or type a custom prize and press Enter..."
+              style={{
+                flex: 1,
+                background: "rgba(15, 23, 42, 0.9)",
+                color: "#ffffff",
+                border: "1px solid rgba(78, 177, 203, 0.55)",
+                borderRadius: "10px",
+                padding: "8px 14px",
+                fontSize: "0.84rem",
+                outline: "none",
+              }}
+            />
+            <button
+              type="submit"
+              disabled={!customPrize.trim()}
+              style={{
+                background: "#4EB1CB",
+                color: "#03131f",
+                border: "none",
+                borderRadius: "10px",
+                padding: "8px 16px",
+                fontSize: "0.82rem",
+                fontWeight: 800,
+                cursor: customPrize.trim() ? "pointer" : "not-allowed",
+                opacity: customPrize.trim() ? 1 : 0.5,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Set Prize
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Center Stage Focus Area */}
       <div
         style={{
@@ -795,29 +974,55 @@ export default function StageRaffle3D() {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          padding: "88px 24px 120px",
+          padding: "88px 24px 48px",
           pointerEvents: "none",
         }}
       >
-        {/* Active Prize Pill */}
-        <div
+        {/* Active Prize Pill (click to open top prize selector; hides automatically when chosen) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (phase !== "spinning" && phase !== "suspense") {
+              setPrizePickerOpen((o) => !o);
+            }
+          }}
           style={{
-            background: "rgba(6, 17, 34, 0.78)",
+            pointerEvents: phase === "spinning" || phase === "suspense" ? "none" : "auto",
+            background: "rgba(6, 17, 34, 0.82)",
             border: "1.5px solid rgba(251, 191, 36, 0.65)",
             borderRadius: "999px",
-            padding: "8px 24px",
+            padding: "9px 22px",
             marginBottom: "22px",
             boxShadow: "0 0 30px rgba(251, 191, 36, 0.22)",
             textAlign: "center",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "10px",
           }}
         >
-          <span style={{ fontSize: "0.78rem", fontWeight: 800, color: "#94a3b8", letterSpacing: "0.14em", marginRight: "10px" }}>
+          <span style={{ fontSize: "0.76rem", fontWeight: 800, color: "#94a3b8", letterSpacing: "0.14em" }}>
             NOW DRAWING FOR
           </span>
           <span style={{ fontSize: "1.15rem", fontWeight: 900, color: "#fde68a", letterSpacing: "0.03em" }}>
             {activePrizeLabel}
           </span>
-        </div>
+          {phase !== "spinning" && phase !== "suspense" && (
+            <span
+              style={{
+                fontSize: "0.7rem",
+                fontWeight: 800,
+                color: "#03131f",
+                background: "#4EB1CB",
+                borderRadius: "999px",
+                padding: "2px 9px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Change
+            </span>
+          )}
+        </button>
 
         {/* Loading / Error */}
         {loading ? (
@@ -850,7 +1055,7 @@ export default function StageRaffle3D() {
               {eligibleParticipants.length === 0 ? "ALL MEMBERS DRAWN" : "DRAW WINNER"}
             </button>
             <div style={{ marginTop: "12px", fontSize: "0.82rem", color: "#94a3b8", fontWeight: 600 }}>
-              Press Spacebar to spin · Press B for coronation suspense music · Press F for Fullscreen
+              Press Spacebar to spin · Press B for Christmas music · Press F for Fullscreen
             </div>
           </div>
         ) : phase === "spinning" || phase === "suspense" ? (
@@ -1032,78 +1237,6 @@ export default function StageRaffle3D() {
         )}
       </div>
 
-      {/* Bottom Prize Selector Bar */}
-      <div
-        style={{
-          position: "absolute",
-          bottom: 0,
-          left: 0,
-          right: 0,
-          zIndex: 20,
-          padding: "14px 20px 18px",
-          background: "linear-gradient(0deg, rgba(3,8,18,0.92) 0%, rgba(3,8,18,0) 100%)",
-          opacity: phase === "spinning" || phase === "suspense" ? 0.25 : 1,
-          transition: "opacity 0.35s ease",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            overflowX: "auto",
-            paddingBottom: "4px",
-            scrollbarWidth: "none",
-          }}
-        >
-          {DEFAULT_PRIZES.map((prize) => {
-            const active = !customPrize.trim() && selectedPrize === prize;
-            return (
-              <button
-                key={prize}
-                type="button"
-                disabled={phase === "spinning" || phase === "suspense"}
-                onClick={() => {
-                  setCustomPrize("");
-                  setSelectedPrize(prize);
-                }}
-                style={{
-                  background: active ? "#fbbf24" : "rgba(15, 23, 42, 0.78)",
-                  color: active ? "#09111f" : "#e2e8f0",
-                  border: active ? "1px solid #fef08a" : "1px solid rgba(255,255,255,0.18)",
-                  borderRadius: "999px",
-                  padding: "7px 14px",
-                  fontSize: "0.78rem",
-                  fontWeight: 800,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                }}
-              >
-                {prize}
-              </button>
-            );
-          })}
-          <input
-            type="text"
-            value={customPrize}
-            onChange={(e) => setCustomPrize(e.target.value)}
-            placeholder="Custom prize..."
-            style={{
-              background: "rgba(15, 23, 42, 0.85)",
-              color: "#ffffff",
-              border: "1px solid rgba(78, 177, 203, 0.5)",
-              borderRadius: "999px",
-              padding: "7px 14px",
-              fontSize: "0.78rem",
-              outline: "none",
-              minWidth: "150px",
-              flexShrink: 0,
-            }}
-          />
-        </div>
-      </div>
-
       {/* Winners History Slide-Out Drawer */}
       {winnersDrawerOpen && (
         <div
@@ -1120,7 +1253,7 @@ export default function StageRaffle3D() {
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: "min(400px, 92vw)",
+              width: "min(420px, 92vw)",
               height: "100%",
               background: "#0b192c",
               borderLeft: "1px solid rgba(255,255,255,0.14)",
@@ -1131,23 +1264,44 @@ export default function StageRaffle3D() {
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
               <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 800, color: "#fde68a" }}>
-                Tonight&apos;s Winners ({winnersHistory.length})
+                Winners List ({winnersHistory.length})
               </h3>
-              <button
-                type="button"
-                onClick={() => setWinnersDrawerOpen(false)}
-                style={{
-                  background: "rgba(255,255,255,0.1)",
-                  color: "#ffffff",
-                  border: "none",
-                  borderRadius: "8px",
-                  width: "32px",
-                  height: "32px",
-                  cursor: "pointer",
-                }}
-              >
-                ×
-              </button>
+              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                {winnersHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleCopyWinnersList}
+                    style={{
+                      background: "rgba(78, 177, 203, 0.2)",
+                      color: "#a5f3fc",
+                      border: "1px solid rgba(78, 177, 203, 0.4)",
+                      borderRadius: "8px",
+                      padding: "5px 10px",
+                      fontSize: "0.74rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {copiedList ? "Copied!" : "Copy List"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setWinnersDrawerOpen(false)}
+                  style={{
+                    background: "rgba(255,255,255,0.1)",
+                    color: "#ffffff",
+                    border: "none",
+                    borderRadius: "8px",
+                    width: "32px",
+                    height: "32px",
+                    cursor: "pointer",
+                  }}
+                >
+                  ×
+                </button>
+              </div>
             </div>
 
             <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: "10px" }}>
@@ -1170,55 +1324,147 @@ export default function StageRaffle3D() {
                       </strong>
                       <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>{w.drawnAt}</span>
                     </div>
-                    <div style={{ fontSize: "0.78rem", color: "#fde68a", fontWeight: 700, marginTop: "3px" }}>
-                      {w.prize}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "4px" }}>
+                      <span style={{ fontSize: "0.78rem", color: "#fde68a", fontWeight: 700 }}>
+                        {w.prize}
+                      </span>
+                      <span style={{ fontSize: "0.7rem", color: "#94d2e8", fontWeight: 600 }}>
+                        {w.participant.ageGroup}
+                      </span>
                     </div>
                   </div>
                 ))
               )}
             </div>
 
-            {(wonIds.size > 0 || skippedIds.size > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setResetPassword("");
+                setResetPasswordError("");
+                setResetModalOpen(true);
+              }}
+              style={{
+                marginTop: "12px",
+                background: "rgba(239, 68, 68, 0.2)",
+                color: "#fca5a5",
+                border: "1px solid rgba(239, 68, 68, 0.45)",
+                borderRadius: "10px",
+                padding: "10px 14px",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Reset Raffle Pool
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Password-Protected Reset Modal (Password: Godisgood) */}
+      {resetModalOpen && (
+        <div
+          onClick={() => setResetModalOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 80,
+            background: "rgba(0,0,0,0.68)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handlePasswordResetSubmit}
+            style={{
+              background: "#0f172a",
+              border: "1.5px solid rgba(239, 68, 68, 0.45)",
+              borderRadius: "16px",
+              padding: "22px",
+              width: "100%",
+              maxWidth: "400px",
+              boxShadow: "0 20px 60px rgba(0,0,0,0.6)",
+            }}
+          >
+            <h3 style={{ margin: "0 0 6px", fontSize: "1.05rem", fontWeight: 800, color: "#ffffff" }}>
+              Reset Raffle Pool
+            </h3>
+            <p style={{ margin: "0 0 14px", fontSize: "0.82rem", color: "#94a3b8", lineHeight: 1.45 }}>
+              Enter the admin reset password to clear all winners and restore all active members into the draw.
+            </p>
+
+            <input
+              type="password"
+              value={resetPassword}
+              onChange={(e) => {
+                setResetPassword(e.target.value);
+                setResetPasswordError("");
+              }}
+              placeholder="Enter reset password..."
+              autoFocus
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                background: "#1e293b",
+                color: "#ffffff",
+                border: resetPasswordError ? "1px solid #ef4444" : "1px solid #334155",
+                borderRadius: "10px",
+                padding: "10px 12px",
+                fontSize: "0.9rem",
+                outline: "none",
+                marginBottom: "8px",
+              }}
+            />
+
+            {resetPasswordError && (
+              <div style={{ color: "#fca5a5", fontSize: "0.78rem", fontWeight: 600, marginBottom: "10px" }}>
+                {resetPasswordError}
+              </div>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "8px" }}>
               <button
                 type="button"
-                onClick={() => setResetConfirmOpen(true)}
+                onClick={() => setResetModalOpen(false)}
                 style={{
-                  marginTop: "12px",
-                  background: "rgba(239, 68, 68, 0.2)",
-                  color: "#fca5a5",
-                  border: "1px solid rgba(239, 68, 68, 0.45)",
-                  borderRadius: "10px",
-                  padding: "10px 14px",
+                  background: "rgba(255,255,255,0.1)",
+                  color: "#e2e8f0",
+                  border: "none",
+                  borderRadius: "8px",
+                  padding: "9px 14px",
                   fontSize: "0.82rem",
                   fontWeight: 700,
                   cursor: "pointer",
                   whiteSpace: "nowrap",
                 }}
               >
-                Reset Raffle Pool
+                Cancel
               </button>
-            )}
-          </div>
+              <button
+                type="submit"
+                style={{
+                  background: "#ef4444",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "8px",
+                  padding: "9px 16px",
+                  fontSize: "0.82rem",
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Confirm Reset
+              </button>
+            </div>
+          </form>
         </div>
       )}
-
-      <ConfirmModal
-        open={resetConfirmOpen}
-        title="Reset Raffle Pool"
-        message="This clears the winners list and returns all active members back into the draw pool."
-        confirmLabel="Reset Pool"
-        confirmColor="#ef4444"
-        onConfirm={() => {
-          setWonIds(new Set());
-          setSkippedIds(new Set());
-          setWinnersHistory([]);
-          setCurrentWinner(null);
-          setPhase("idle");
-          setResetConfirmOpen(false);
-          setWinnersDrawerOpen(false);
-        }}
-        onCancel={() => setResetConfirmOpen(false)}
-      />
     </div>
   );
 }
