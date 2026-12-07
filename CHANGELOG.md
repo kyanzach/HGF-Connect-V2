@@ -1,3 +1,10 @@
+## [v2.109.0] — 2026-12-07
+### Added
+- **Super-Admin-Only Live Quiz Analytics Radar (`app/(app)/quiz/admin/live/page.tsx`, `app/api/quiz/admin/live-analytics/route.ts`, `app/api/quiz/presence/route.ts`, `lib/quizPresence.ts`, `app/(app)/quiz/hub/page.tsx`, `app/(app)/quiz/page.tsx`, `app/(app)/quiz/admin/page.tsx`)**:
+  - Added a real-time in-memory quiz presence registry (`lib/quizPresence.ts`) and 12s heartbeat (`POST /api/quiz/presence`) from `/quiz/hub` and `/quiz` tracking who is online, actively answering, which sermon, quiz item `#`, challenge type, session start time, and live session duration.
+  - Built `GET /api/quiz/admin/live-analytics` and `/quiz/admin/live` strictly restricted to Super Admin (`role === "admin"` only — moderators and all other roles get `403`/blocked), with 5-second live auto-sync, Live Online Now panel, Real-Time Submission Stream, Today's Top Movers, 24h Manila Hourly Activity chart, Most Played Sermons, and Challenge Type Accuracy.
+  - Added a **Live Analytics Radar →** button inside `/quiz/admin` visible strictly to Super Admin accounts.
+
 ## [v2.108.0] — 2026-12-07
 ### Added
 - **Full-Screen Three.js 3D Stage Raffle App (`app/raffle/page.tsx`, `components/raffle/StageRaffle3D.tsx`, `lib/raffleAudio.ts`, `app/api/admin/raffle/participants/route.ts`, `app/admin/page.tsx`)**:

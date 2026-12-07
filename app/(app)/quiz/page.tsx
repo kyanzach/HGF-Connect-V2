@@ -148,6 +148,43 @@ export default function MemberQuizPage() {
 
   const [activeQuestion, setActiveQuestion] = useState<any | null>(null);
 
+  // Real-time live presence heartbeat for Super Admin Live Analytics
+  useEffect(() => {
+    if (authStatus !== "authenticated") return;
+    const sendHeartbeat = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const quiz = quizStatus?.quiz;
+      const payload = activeQuestion
+        ? {
+            activity: "answering",
+            quizId: quiz?.id ?? null,
+            quizTitle: quiz?.title ?? null,
+            sermonDate: quiz?.sermonDate ?? null,
+            dayNumber: activeQuestion.dayNumber ?? null,
+            questionType: activeQuestion.typeLabel || activeQuestion.questionType || null,
+          }
+        : {
+            activity: "viewing_quiz",
+            quizId: quiz?.id ?? null,
+            quizTitle: quiz?.title ?? null,
+            sermonDate: quiz?.sermonDate ?? null,
+            dayNumber: null,
+            questionType: null,
+          };
+      fetch("/api/quiz/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }).catch(() => {});
+    };
+
+    sendHeartbeat();
+    const timer = window.setInterval(sendHeartbeat, 12000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [authStatus, quizStatus?.quiz?.id, quizStatus?.quiz?.title, quizStatus?.quiz?.sermonDate, activeQuestion?.dayNumber, activeQuestion?.questionId]);
+
   async function handleStartCatchupDirect(targetDay?: QuizDay | null) {
     if (!quizStatus?.quiz?.id) return;
     setStartingCatchup(true);

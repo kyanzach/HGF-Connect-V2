@@ -889,12 +889,36 @@ export default function QuizAdminPage() {
   return (
     <div style={S.page}>
       {/* Header */}
-      <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "#1a202c", marginBottom: "4px" }}>
-        🧠 Quiz for Christ
-      </h1>
-      <p style={{ color: "#718096", fontSize: "0.9rem", marginBottom: "20px" }}>
-        Create and manage weekly sermon-based quizzes
-      </p>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", marginBottom: "20px" }}>
+        <div>
+          <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "#1a202c", margin: "0 0 4px" }}>
+            🧠 Quiz for Christ
+          </h1>
+          <p style={{ color: "#718096", fontSize: "0.9rem", margin: 0 }}>
+            Create and manage weekly sermon-based quizzes
+          </p>
+        </div>
+        {session?.user?.role === "admin" && (
+          <button
+            type="button"
+            onClick={() => router.push("/quiz/admin/live")}
+            style={{
+              background: "linear-gradient(135deg, #0f172a 0%, #0e7490 100%)",
+              color: "#ffffff",
+              border: "1px solid #4EB1CB",
+              borderRadius: "10px",
+              padding: "10px 16px",
+              fontSize: "0.84rem",
+              fontWeight: 700,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              boxShadow: "0 4px 12px rgba(14, 116, 144, 0.2)",
+            }}
+          >
+            Live Analytics Radar →
+          </button>
+        )}
+      </div>
 
       {/* ═══ Quiz Access Mode Toggle ═══ */}
       <div

@@ -110,6 +110,23 @@ export default function QuizHubPage() {
   }, []);
 
   useEffect(() => {
+    if (authStatus !== "authenticated") return;
+    const ping = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      fetch("/api/quiz/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activity: "browsing_hub" }),
+      }).catch(() => {});
+    };
+    ping();
+    const timer = window.setInterval(ping, 12000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [authStatus]);
+
+  useEffect(() => {
     if (authStatus === "authenticated") {
       Promise.all([
         fetch("/api/quiz/history").then((r) => (r.ok ? r.json() : null)),
