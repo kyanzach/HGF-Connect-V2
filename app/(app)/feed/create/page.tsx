@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useSession } from "next-auth/react";
 import SubmitButton from "@/components/SubmitButton";
 
 const PRIMARY = "#4EB1CB";
@@ -57,8 +58,11 @@ export default function CreatePostPage() {
   const [activeTab, setActiveTab] = useState(
     tabParam === "prayer" ? "prayer" : (tabParam === "testimony" ? "testimony" : "thoughts")
   );
+  const { data: session } = useSession();
+  const isAdminOrMod = session?.user?.role === "admin" || session?.user?.role === "moderator";
   const [content, setContent] = useState("");
   const [visibility, setVisibility] = useState("MEMBERS_ONLY");
+  const [isPinned, setIsPinned] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [shakeKey, setShakeKey] = useState(0);
@@ -280,6 +284,7 @@ export default function CreatePostPage() {
             verseRef: null,
             verseText: null,
             visibility,
+            isPinned: isAdminOrMod ? isPinned : false,
             linkUrl: linkMetadata?.url || null,
             linkTitle: linkMetadata?.title || null,
             linkDesc: linkMetadata?.description || null,
@@ -931,6 +936,38 @@ export default function CreatePostPage() {
             <option value="PRIVATE">Only Me</option>
           </select>
         </div>
+
+        {isAdminOrMod && activeTab !== "testimony" && (
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              background: isPinned ? "#f0f9ff" : "#ffffff",
+              border: isPinned ? "1.5px solid #4EB1CB" : "1px solid #e2e8f0",
+              borderRadius: "12px",
+              padding: "0.65rem 0.875rem",
+              marginBottom: "0.75rem",
+              cursor: "pointer",
+            }}
+          >
+            <div>
+              <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#0f172a" }}>
+                Pin to top of Community Feed
+              </div>
+              <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
+                Keep this announcement pinned for all members.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={isPinned}
+              onChange={(e) => setIsPinned(e.target.checked)}
+              style={{ width: "18px", height: "18px", accentColor: PRIMARY, cursor: "pointer" }}
+            />
+          </label>
+        )}
 
         {error && (
           <div

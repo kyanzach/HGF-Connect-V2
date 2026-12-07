@@ -335,7 +335,7 @@ export default function MemberQuizPage() {
           setInfoModal({
             open: true,
             title: "Quiz Week Completed! 🎉",
-            message: "This weekly challenge has already ended. Don't worry! You can check all past quizzes, correct answers, and climb the leaderboard in the Quiz Hub. Get ready for the next weekly quiz starting next Monday at 7:00 AM Manila Time!"
+            message: "This weekly challenge has already ended. Don't worry! You can check all past quizzes, review correct answers, and track your personal analytics in the Quiz Hub."
           });
           return;
         }
@@ -455,7 +455,7 @@ export default function MemberQuizPage() {
       {/* Brand Header */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", gap: "10px" }}>
         <button
-          onClick={() => router.push("/quiz/hub?tab=leaderboard")}
+          onClick={() => router.push("/quiz/hub?tab=analytics")}
           style={{ display: "flex", alignItems: "center", gap: "10px", background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left" }}
         >
           <div style={{ width: 44, height: 44, borderRadius: "50%", background: PRIMARY, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.4rem", color: "white", boxShadow: `0 3px 8px ${PRIMARY}30`, flexShrink: 0 }}>
@@ -463,7 +463,7 @@ export default function MemberQuizPage() {
           </div>
           <div style={{ textAlign: "left" }}>
             <h1 style={{ fontSize: "0.95rem", fontWeight: 800, color: "#0f172a", margin: 0 }}>HGF Quiz for Christ Page</h1>
-            <span style={{ fontSize: "0.75rem", color: PRIMARY, fontWeight: 700 }}>View Leaderboard →</span>
+            <span style={{ fontSize: "0.75rem", color: PRIMARY, fontWeight: 700 }}>View My Analytics →</span>
           </div>
         </button>
 
@@ -594,7 +594,7 @@ export default function MemberQuizPage() {
             <p style={{ fontSize: "0.82rem", color: "#a16207", lineHeight: 1.45, margin: "0 0 12px" }}>
               {(progress?.completed ?? 0) > 0
                 ? `You've completed ${progress?.completed}/7 challenges. Start a 7-day catch-up pass to finish the rest at your own pace!`
-                : "You missed this Sunday quiz, but you can unlock a 7-day personal catch-up pass to play all 7 challenges and earn points for your leaderboard score!"
+                : "You missed this Sunday quiz, but you can unlock a 7-day personal catch-up pass to play all 7 challenges and boost your total score!"
               }
             </p>
             <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>

@@ -18,6 +18,8 @@ interface Post {
   verseRef?: string | null;
   verseText?: string | null;
   createdAt: string;
+  isPinned?: boolean;
+  pinnedAt?: string | null;
   isLiked: boolean;
   author: {
     id: number;
@@ -495,7 +497,13 @@ export default function FeedClient() {
         ) : (
           <>
             {posts.map((post) => (
-              <PostCard key={post.id} post={post} />
+              <PostCard
+                key={post.id}
+                post={post}
+                onPinChange={() => {
+                  loadPosts(1);
+                }}
+              />
             ))}
             {page < totalPages && (
               <div

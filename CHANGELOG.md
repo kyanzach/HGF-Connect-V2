@@ -1,3 +1,15 @@
+## [v2.107.0] — 2026-12-07
+### Added / Changed
+- **Quiz for Christ Grand Prizes & Giveaway Hub (`app/(app)/quiz/hub/page.tsx`, `app/(app)/quiz/page.tsx`, `public/quiz-grand-prizes-banner.webp`)**:
+  - Replaced the Quiz Hub cover photo with the full uncropped Thanksgiving Party Special Grand Prizes & Giveaway banner (`quiz-grand-prizes-banner.webp`) with a dedicated top bar above the image and zero header or card overlap.
+  - Updated the hero prize card wording to highlight the Dec 13, 2026 Thanksgiving Party Special Grand Prizes (2 British Shorthair kittens) and prize/raffle lineup (wireless headphones, speakers w/ mic, solar work lights, hair clipper sets, handheld fans, 10000mAh power banks, character lunch bags, plush bath towels, umbrellas & more).
+  - Removed the public Leaderboard from `/quiz/hub` and replaced it with a personal **My Analytics** tab displaying strictly individual metrics (total points, accuracy rate, quizzes finished, remaining items, completed tiers, accuracy by challenge type, and sermon score history) without revealing rankings.
+- **Internal Admin Quiz Leaderboard (`app/api/quiz/leaderboard/route.ts`, `app/(app)/quiz/admin/page.tsx`)**:
+  - Restricted `GET /api/quiz/leaderboard` to `admin` and `moderator` roles only (`403` for regular members) and added an internal **Internal Leaderboard (Admin Only)** panel inside `/quiz/admin` with All-Time Top and Latest Sunday standings.
+- **Community Feed Pinned Posts & Rich Text Captions (`prisma/schema.prisma`, `app/api/posts/route.ts`, `app/api/posts/[id]/route.ts`, `components/feed/PostCard.tsx`, `components/feed/ExpandableCaption.tsx`, `app/(app)/feed/FeedClient.tsx`, `app/(app)/feed/create/page.tsx`)**:
+  - Added `is_pinned`, `pinned_at`, and `pinned_by_id` to `posts` so admins/moderators can pin or unpin announcements from the post `•••` menu or when creating a new post; pinned posts stay at the top of the Community Feed with a clean `Pinned Announcement` header strip.
+  - Added safe React-based rich-text rendering (`**bold**`, `*italic*`, bullet lists) in `ExpandableCaption.tsx` and published/pinned the Thanksgiving Quiz for Christ Grand Prizes & Giveaway announcement (`#423`).
+
 ## [v2.106.4] — 2026-12-05
 ### Fixed
 - **Prevent AI from Inventing `[Intro]` Slides (`app/api/worship/ai-clean-lyrics/route.ts`)**:

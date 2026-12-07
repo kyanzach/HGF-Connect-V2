@@ -694,12 +694,16 @@ model Post {
   createdAt  DateTime       @default(now()) @map("created_at")
   updatedAt  DateTime       @updatedAt @map("updated_at")
   bumpedAt   DateTime       @default(now()) @map("bumped_at")
+  isPinned   Boolean        @default(false) @map("is_pinned")
+  pinnedAt   DateTime?      @map("pinned_at")
+  pinnedById Int?           @map("pinned_by_id")
   photos     PostPhoto[]
   rewardItem QuizRewardItem?
 
   @@index([authorId])
   @@index([createdAt])
   @@index([bumpedAt])
+  @@index([isPinned, pinnedAt])
   @@map("posts")
 }
 

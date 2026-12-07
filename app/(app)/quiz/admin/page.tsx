@@ -65,6 +65,50 @@ export default function QuizAdminPage() {
   // ── Archive in-app notification toggle ──
   const [notifyArchiveMembers, setNotifyArchiveMembers] = useState(true);
 
+  // ── Internal Admin Leaderboard state ──
+  const [leaderboardOpen, setLeaderboardOpen] = useState(true);
+  const [leaderboardTab, setLeaderboardTab] = useState<"allTime" | "weekly">("allTime");
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
+  const [allTimeLeaders, setAllTimeLeaders] = useState<
+    Array<{
+      member: { id: number; firstName: string; lastName: string; profilePicture: string | null };
+      score: number;
+      answered?: number;
+      accuracy?: number;
+    }>
+  >([]);
+  const [weeklyLeaders, setWeeklyLeaders] = useState<
+    Array<{
+      member: { id: number; firstName: string; lastName: string; profilePicture: string | null };
+      score: number;
+      answered?: number;
+    }>
+  >([]);
+  const [activeQuizTitle, setActiveQuizTitle] = useState<string | null>(null);
+
+  const loadAdminLeaderboard = useCallback(async () => {
+    setLoadingLeaderboard(true);
+    try {
+      const res = await fetch("/api/quiz/leaderboard");
+      if (res.ok) {
+        const data = await res.json();
+        setAllTimeLeaders(data.allTime || []);
+        setWeeklyLeaders(data.weekly || []);
+        setActiveQuizTitle(data.activeQuizTitle || null);
+      }
+    } catch (err) {
+      console.error("Failed to load internal leaderboard:", err);
+    } finally {
+      setLoadingLeaderboard(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (status === "authenticated") {
+      loadAdminLeaderboard();
+    }
+  }, [status, loadAdminLeaderboard]);
+
   // Searchable select dropdown state
   const [allEvents, setAllEvents] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -915,6 +959,216 @@ export default function QuizAdminPage() {
               ? "Disable Drip (Unlock All)"
               : "Enable Drip & 1-Quiz Lock"}
         </button>
+      </div>
+
+      {/* ═══ Internal Leaderboard (Admin Only) ═══ */}
+      <div style={{ ...S.section, border: "1.5px solid #cbd5e1" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <strong style={{ fontSize: "1.02rem", color: "#0f172a" }}>
+                Internal Leaderboard
+              </strong>
+              <span
+                style={{
+                  fontSize: "0.7rem",
+                  fontWeight: 700,
+                  padding: "2px 8px",
+                  borderRadius: "999px",
+                  background: "#fef3c7",
+                  color: "#92400e",
+                  border: "1px solid #fde68a",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Admin Only · Hidden from Members
+              </span>
+            </div>
+            <p style={{ margin: "3px 0 0", fontSize: "0.8rem", color: "#64748b" }}>
+              Private standings for Thanksgiving Grand Prizes &amp; Giveaway selection.
+            </p>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <button
+              type="button"
+              onClick={loadAdminLeaderboard}
+              disabled={loadingLeaderboard}
+              style={{
+                background: "#f1f5f9",
+                color: "#334155",
+                border: "1px solid #cbd5e1",
+                borderRadius: "8px",
+                padding: "7px 12px",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: loadingLeaderboard ? "not-allowed" : "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {loadingLeaderboard ? "Refreshing..." : "Refresh"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLeaderboardOpen((o) => !o)}
+              style={{
+                background: "#0f172a",
+                color: "#ffffff",
+                border: "none",
+                borderRadius: "8px",
+                padding: "7px 12px",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {leaderboardOpen ? "Hide" : "Show"}
+            </button>
+          </div>
+        </div>
+
+        {leaderboardOpen && (
+          <div style={{ marginTop: "14px" }}>
+            {/* Tabs */}
+            <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
+              <button
+                type="button"
+                onClick={() => setLeaderboardTab("allTime")}
+                style={{
+                  padding: "7px 14px",
+                  borderRadius: "999px",
+                  border: leaderboardTab === "allTime" ? "1.5px solid #4EB1CB" : "1px solid #e2e8f0",
+                  background: leaderboardTab === "allTime" ? "#ecfeff" : "#ffffff",
+                  color: leaderboardTab === "allTime" ? "#0e7490" : "#475569",
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                All-Time Top ({allTimeLeaders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeaderboardTab("weekly")}
+                style={{
+                  padding: "7px 14px",
+                  borderRadius: "999px",
+                  border: leaderboardTab === "weekly" ? "1.5px solid #4EB1CB" : "1px solid #e2e8f0",
+                  background: leaderboardTab === "weekly" ? "#ecfeff" : "#ffffff",
+                  color: leaderboardTab === "weekly" ? "#0e7490" : "#475569",
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Latest Sunday ({weeklyLeaders.length})
+              </button>
+            </div>
+
+            {leaderboardTab === "weekly" && activeQuizTitle && (
+              <div style={{ fontSize: "0.76rem", color: "#64748b", marginBottom: "8px" }}>
+                Sermon: <strong style={{ color: "#1e293b" }}>{activeQuizTitle}</strong>
+              </div>
+            )}
+
+            {loadingLeaderboard ? (
+              <p style={{ fontSize: "0.84rem", color: "#64748b", margin: "12px 0" }}>
+                Loading standings...
+              </p>
+            ) : (leaderboardTab === "allTime" ? allTimeLeaders : weeklyLeaders).length === 0 ? (
+              <p style={{ fontSize: "0.84rem", color: "#94a3b8", margin: "12px 0" }}>
+                No quiz submissions recorded yet.
+              </p>
+            ) : (
+              <div style={{ maxHeight: "360px", overflowY: "auto", border: "1px solid #f1f5f9", borderRadius: "12px" }}>
+                {(leaderboardTab === "allTime" ? allTimeLeaders : weeklyLeaders).map((entry, idx) => (
+                  <div
+                    key={entry.member.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "10px",
+                      padding: "9px 12px",
+                      borderBottom: "1px solid #f1f5f9",
+                      background: idx < 3 ? "#f8fafc" : "#ffffff",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                      <span
+                        style={{
+                          width: "26px",
+                          fontSize: "0.82rem",
+                          fontWeight: 800,
+                          color: idx === 0 ? "#ca8a04" : idx === 1 ? "#64748b" : idx === 2 ? "#b45309" : "#94a3b8",
+                          flexShrink: 0,
+                        }}
+                      >
+                        #{idx + 1}
+                      </span>
+                      <div
+                        style={{
+                          width: "32px",
+                          height: "32px",
+                          borderRadius: "50%",
+                          background: "#4EB1CB",
+                          overflow: "hidden",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {entry.member.profilePicture ? (
+                          <img
+                            src={`/uploads/profile_pictures/${entry.member.profilePicture}`}
+                            alt=""
+                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                          />
+                        ) : (
+                          <span style={{ color: "#ffffff", fontSize: "0.72rem", fontWeight: 700 }}>
+                            {`${entry.member.firstName?.[0] || ""}${entry.member.lastName?.[0] || ""}`.toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: "0.86rem", fontWeight: 700, color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {entry.member.firstName} {entry.member.lastName}
+                        </div>
+                        {typeof entry.answered === "number" && (
+                          <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                            {entry.answered} items answered
+                            {"accuracy" in entry && typeof entry.accuracy === "number" ? ` · ${entry.accuracy}% accuracy` : ""}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ textAlign: "right", flexShrink: 0 }}>
+                      <span style={{ fontSize: "0.92rem", fontWeight: 800, color: "#0e7490" }}>
+                        {entry.score}
+                      </span>
+                      <span style={{ fontSize: "0.74rem", color: "#64748b", marginLeft: "3px" }}>
+                        {leaderboardTab === "weekly" ? "/7" : "pts"}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ═══ Section 1: Create New Quiz ═══ */}

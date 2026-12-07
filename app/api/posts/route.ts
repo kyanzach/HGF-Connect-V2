@@ -145,7 +145,10 @@ export async function GET(request: Request) {
             },
           },
         },
-        orderBy: { bumpedAt: "desc" },
+        orderBy:
+          !memberId && !targetPostId
+            ? [{ isPinned: "desc" }, { pinnedAt: "desc" }, { bumpedAt: "desc" }]
+            : { bumpedAt: "desc" },
         skip,
         take: limit,
       }),
@@ -376,11 +379,14 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { content, type, imageUrl, verseRef, verseText, aiCaption, visibility, linkUrl, linkTitle, linkDesc, linkImage, photos } = body;
+    const { content, type, imageUrl, verseRef, verseText, aiCaption, visibility, linkUrl, linkTitle, linkDesc, linkImage, photos, isPinned } = body;
 
     if (!content && !imageUrl && !verseText && !linkUrl && (!photos || photos.length === 0)) {
       return NextResponse.json({ error: "Post must have content, image, photos, verse, or link" }, { status: 400 });
     }
+
+    const canPin = ["admin", "moderator"].includes(session.user?.role || "");
+    const shouldPin = Boolean(isPinned) && canPin;
 
     let prayerRequestVal = null;
     if (type === "PRAYER") {
@@ -407,6 +413,9 @@ export async function POST(request: Request) {
         linkTitle: linkTitle ?? null,
         linkDesc: linkDesc ?? null,
         linkImage: linkImage ?? null,
+        isPinned: shouldPin,
+        pinnedAt: shouldPin ? new Date() : null,
+        pinnedById: shouldPin ? parseInt(session.user.id) : null,
         photos: {
           create: (photos || []).map((photoUrl: string, index: number) => ({
             photoPath: photoUrl,

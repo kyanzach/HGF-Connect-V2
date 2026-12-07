@@ -85,6 +85,8 @@ interface PostCardProps {
     linkDesc?: string | null;
     linkImage?: string | null;
     createdAt: Date | string;
+    isPinned?: boolean;
+    pinnedAt?: Date | string | null;
     author: {
       id: number;
       firstName: string;
@@ -98,6 +100,7 @@ interface PostCardProps {
     latestComments?: any[];
     photos?: { id: number; photoPath: string; sortOrder: number }[];
   };
+  onPinChange?: (postId: number, isPinned: boolean) => void;
 }
 
 function timeAgo(date: Date | string) {
@@ -126,9 +129,15 @@ const TYPE_LABELS: Record<string, { icon: string; label: string; color: string }
   BIRTHDAY_DAILY:    { icon: "🎉",  label: "Happy Birthday", color: "#f59e0b" },
 };
 
-export default function PostCard({ post }: PostCardProps) {
+export default function PostCard({ post, onPinChange }: PostCardProps) {
   const { data: session } = useSession();
   const router = useRouter();
+  const [isPinned, setIsPinned] = useState<boolean>(Boolean(post.isPinned));
+  const [pinLoading, setPinLoading] = useState(false);
+
+  useEffect(() => {
+    setIsPinned(Boolean(post.isPinned));
+  }, [post.isPinned]);
   const [reactions, setReactions] = useState<any[]>(post.likes ?? []);
   const [commentCount, setCommentCount] = useState(post._count?.comments ?? 0);
   const [latestComments, setLatestComments] = useState<any[]>(post.latestComments ?? []);
@@ -194,7 +203,7 @@ export default function PostCard({ post }: PostCardProps) {
 
   async function handlePlayQuiz() {
     if (post.type === "QUIZ_REWARD") {
-      router.push("/quiz");
+      router.push("/quiz/hub");
       return;
     }
     if (loadingQuiz) return;
@@ -302,7 +311,7 @@ export default function PostCard({ post }: PostCardProps) {
           setInfoModal({
             open: true,
             title: "Quiz Week Completed! 🎉",
-            message: "This weekly challenge has already ended. Don't worry! You can check all past quizzes, correct answers, and climb the leaderboard in the Quiz Hub. Get ready for the next weekly quiz starting next Monday at 7:00 AM Manila Time!",
+            message: "This weekly challenge has already ended. Don't worry! You can check all past quizzes, review correct answers, and view your personal analytics in the Quiz Hub.",
           });
           return;
         }
@@ -572,13 +581,69 @@ export default function PostCard({ post }: PostCardProps) {
     setMenuOpen(false);
   }
 
+  async function handleTogglePin() {
+    if (pinLoading) return;
+    setMenuOpen(false);
+    setPinLoading(true);
+    const nextPinned = !isPinned;
+    try {
+      const res = await fetch(`/api/posts/${post.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPinned: nextPinned }),
+      });
+      if (res.ok) {
+        setIsPinned(nextPinned);
+        if (onPinChange) onPinChange(post.id, nextPinned);
+      }
+    } catch (err) {
+      console.error("Failed to toggle pin:", err);
+    } finally {
+      setPinLoading(false);
+    }
+  }
+
   return (
     <>
       <div
         ref={cardRef}
         className={isPulsing ? "hgf-pulse-highlight" : ""}
-        style={{ background: "white", borderRadius: "16px", marginBottom: "0.75rem", overflow: "visible", boxShadow: isPulsing ? undefined : "0 1px 4px rgba(0,0,0,0.08)", position: "relative", transition: "box-shadow 0.3s ease" }}
+        style={{
+          background: "white",
+          borderRadius: "16px",
+          marginBottom: "0.75rem",
+          overflow: "visible",
+          boxShadow: isPulsing ? undefined : isPinned ? "0 2px 10px rgba(14, 116, 144, 0.12)" : "0 1px 4px rgba(0,0,0,0.08)",
+          border: isPinned ? "1.5px solid #bae6fd" : "none",
+          position: "relative",
+          transition: "box-shadow 0.3s ease",
+        }}
       >
+        {/* Pinned Post Indicator Strip */}
+        {isPinned && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "7px 1rem",
+              background: "#f0f9ff",
+              borderBottom: "1px solid #e0f2fe",
+              borderTopLeftRadius: "14px",
+              borderTopRightRadius: "14px",
+              color: "#0e7490",
+              fontSize: "0.74rem",
+              fontWeight: 800,
+              letterSpacing: "0.02em",
+            }}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 17v5" />
+              <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+            </svg>
+            <span>Pinned Announcement</span>
+          </div>
+        )}
         {/* Header */}
         <div style={{ display: "flex", alignItems: "center", padding: "0.875rem 1rem 0.5rem", gap: "0.625rem" }}>
           {/* Avatar */}
@@ -645,6 +710,15 @@ export default function PostCard({ post }: PostCardProps) {
               <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", background: "white", borderRadius: "12px", boxShadow: "0 4px 20px rgba(0,0,0,0.15)", minWidth: 160, zIndex: 11, overflow: "hidden" }}>
                 <button onClick={() => { setMenuOpen(false); window.location.href = isQuizPost ? "/quiz/hub" : isChurchPost ? "/church" : `/member/${post.author.id}`; }} style={menuItemStyle}>👤 {isQuizPost ? "View Brand Hub" : isChurchPost ? "View Church Page" : "View Profile"}</button>
                 <button onClick={() => { setMenuOpen(false); setCommentsOpen(true); }} style={menuItemStyle}>💬 View Comments</button>
+                {isAdminOrMod && (
+                  <button
+                    onClick={handleTogglePin}
+                    disabled={pinLoading}
+                    style={{ ...menuItemStyle, color: "#0e7490", fontWeight: 700 }}
+                  >
+                    {isPinned ? "Unpin Post" : "Pin to Top"}
+                  </button>
+                )}
                 {canDelete && <button onClick={handleDelete} style={{ ...menuItemStyle, color: "#ef4444" }}>🗑️ Delete Post</button>}
                 <button onClick={() => { setMenuOpen(false); handleShare(); }} style={menuItemStyle}>📤 Share Post</button>
               </div>
@@ -797,11 +871,13 @@ export default function PostCard({ post }: PostCardProps) {
                 <ExpandableCaption
                   text={post.content}
                   maxLines={
-                    (post.imageUrl && !post.imageUrl.startsWith("bg:")) ||
-                    (post.photos && post.photos.length > 0) ||
-                    post.linkUrl
-                      ? 3
-                      : 5
+                    isPinned
+                      ? 9
+                      : (post.imageUrl && !post.imageUrl.startsWith("bg:")) ||
+                        (post.photos && post.photos.length > 0) ||
+                        post.linkUrl
+                        ? 3
+                        : 5
                   }
                 />
               )
@@ -1393,7 +1469,7 @@ export default function PostCard({ post }: PostCardProps) {
                     opacity: loadingQuiz ? 0.7 : 1,
                   }}
                 >
-                  {loadingQuiz ? "⏳ Loading..." : "🧠 Play Weekly Quiz & Win →"}
+                  {loadingQuiz ? "Loading..." : "Play Quiz for Christ →"}
                 </button>
               </div>
             )}

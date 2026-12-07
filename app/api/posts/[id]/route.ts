@@ -55,3 +55,56 @@ export async function DELETE(
     return NextResponse.json({ error: "Failed to delete post" }, { status: 500 });
   }
 }
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const session = await auth();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (!["admin", "moderator"].includes(session.user?.role || "")) {
+    return NextResponse.json({ error: "Forbidden — admin or moderator required" }, { status: 403 });
+  }
+
+  const { id: idStr } = await params;
+  const id = parseInt(idStr, 10);
+  if (isNaN(id)) {
+    return NextResponse.json({ error: "Invalid post ID" }, { status: 400 });
+  }
+
+  try {
+    const body = await request.json();
+    const isPinned = Boolean(body?.isPinned);
+
+    const existing = await db.post.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Post not found" }, { status: 404 });
+    }
+
+    const updated = await db.post.update({
+      where: { id },
+      data: {
+        isPinned,
+        pinnedAt: isPinned ? new Date() : null,
+        pinnedById: isPinned ? parseInt(session.user.id, 10) : null,
+      },
+      select: {
+        id: true,
+        isPinned: true,
+        pinnedAt: true,
+        pinnedById: true,
+      },
+    });
+
+    return NextResponse.json({ success: true, post: updated });
+  } catch (error: any) {
+    console.error("[PATCH /api/posts/[id]]", error?.message);
+    return NextResponse.json({ error: "Failed to update pin status" }, { status: 500 });
+  }
+}

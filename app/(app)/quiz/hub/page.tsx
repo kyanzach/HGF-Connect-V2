@@ -1,15 +1,16 @@
 "use client";
 
 /**
- * Quiz for Christ — Thanksgiving Mystery Prize Hub & Open Quiz Explorer
+ * Quiz for Christ — Thanksgiving Grand Prizes & Giveaway Hub
  *
- * - Thanksgiving Party Mystery Prize teaser (1 Mystery Grand Prize + 4 Surprise Prizes, zero spoilers)
- * - Open Access by default: play any Sunday quiz and any of its 7 items immediately (no drip / no 1-quiz lock)
- * - Expandable 7-item preview + quick-jump item strip on every sermon quiz card
- * - Respects Admin "Drip Delay & 1-Quiz Limit" toggle if re-enabled in /quiz/admin
+ * - Full uncropped Thanksgiving Grand Prizes & Giveaway banner (zero header overlap)
+ * - Updated Grand Prizes & Raffle details (Dec 13, 2026 at HGF Church)
+ * - Open Access by default: play any Sunday quiz and any of its 7 items immediately
+ * - Individual "My Analytics" tab (personal scores, accuracy, type breakdown, sermon history)
+ *   with zero public leaderboard or rankings (leaderboard is internal to /quiz/admin)
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import ImageLightbox from "@/components/ImageLightbox";
@@ -17,16 +18,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import HubLoading from "./loading";
 
 const PRIMARY = "#4EB1CB";
-
-interface LeaderboardEntry {
-  member: {
-    id: number;
-    firstName: string;
-    lastName: string;
-    profilePicture: string | null;
-  };
-  score: number;
-}
+const BANNER_SRC = "/quiz-grand-prizes-banner.webp";
 
 interface QuizItemPreview {
   questionId: number;
@@ -62,15 +54,11 @@ export default function QuizHubPage() {
   const { status: authStatus } = useSession();
   const router = useRouter();
 
-  const [activeTab, setActiveTab] = useState<"quizzes" | "leaderboard">("quizzes");
+  const [activeTab, setActiveTab] = useState<"quizzes" | "analytics">("quizzes");
   const [quizFilter, setQuizFilter] = useState<QuizFilter>("all");
   const [expandedQuizIds, setExpandedQuizIds] = useState<Record<number, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [activeLightboxImg, setActiveLightboxImg] = useState<string | null>(null);
-
-  // Leaderboard data
-  const [weeklyLeaders, setWeeklyLeaders] = useState<LeaderboardEntry[]>([]);
-  const [allTimeLeaders, setAllTimeLeaders] = useState<LeaderboardEntry[]>([]);
 
   // Quiz list & access mode
   const [quizHistory, setQuizHistory] = useState<QuizHistoryEntry[]>([]);
@@ -94,8 +82,8 @@ export default function QuizHubPage() {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get("tab");
-      if (tabParam === "leaderboard") {
-        setActiveTab("leaderboard");
+      if (tabParam === "analytics" || tabParam === "stats" || tabParam === "leaderboard") {
+        setActiveTab("analytics");
       } else {
         setActiveTab("quizzes");
       }
@@ -104,15 +92,9 @@ export default function QuizHubPage() {
 
   useEffect(() => {
     if (authStatus === "authenticated") {
-      Promise.all([
-        fetch("/api/quiz/leaderboard").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/quiz/history").then((r) => (r.ok ? r.json() : null)),
-      ])
-        .then(([leaderData, historyData]) => {
-          if (leaderData) {
-            setWeeklyLeaders(leaderData.weekly || []);
-            setAllTimeLeaders(leaderData.allTime || []);
-          }
+      fetch("/api/quiz/history")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((historyData) => {
           if (Array.isArray(historyData)) {
             setQuizHistory(historyData);
             if (historyData.length > 0 && typeof historyData[0].openAccess === "boolean") {
@@ -145,12 +127,82 @@ export default function QuizHubPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
 
+  // Personal analytics (strictly individual — zero rankings or other members)
+  const personalStats = useMemo(() => {
+    const totalQuizzes = quizHistory.length;
+    const totalPossibleItems = quizHistory.reduce(
+      (sum, q) => sum + (q.items && q.items.length > 0 ? q.items.length : 7),
+      0
+    );
+    const totalPoints = quizHistory.reduce((sum, q) => sum + (q.score || 0), 0);
+    const totalAnswered = quizHistory.reduce((sum, q) => sum + (q.submissionsCount || 0), 0);
+    const completedCount = quizHistory.filter((q) => (q.submissionsCount ?? 0) >= 7).length;
+    const inProgressCount = quizHistory.filter(
+      (q) => (q.submissionsCount ?? 0) > 0 && (q.submissionsCount ?? 0) < 7
+    ).length;
+    const openCount = quizHistory.filter((q) => (q.submissionsCount ?? 0) < 7).length;
+    const accuracy = totalAnswered > 0 ? Math.round((totalPoints / totalAnswered) * 100) : 0;
+    const completionPct =
+      totalPossibleItems > 0 ? Math.min(100, Math.round((totalAnswered / totalPossibleItems) * 100)) : 0;
+    const remainingItems = Math.max(0, totalPossibleItems - totalAnswered);
+
+    // Tier counts
+    const tierCounts = {
+      PERFECT: 0,
+      EXCELLENT: 0,
+      GOOD: 0,
+      PARTICIPANT: 0,
+    };
+    for (const q of quizHistory) {
+      if ((q.submissionsCount ?? 0) >= 7 && q.tier && q.tier in tierCounts) {
+        tierCounts[q.tier as keyof typeof tierCounts] += 1;
+      }
+    }
+
+    // Breakdown by question type
+    const typeMap: Record<string, { label: string; answered: number; correct: number; total: number }> = {};
+    for (const q of quizHistory) {
+      for (const item of q.items || []) {
+        const key = item.typeLabel || item.questionType || "Challenge";
+        if (!typeMap[key]) {
+          typeMap[key] = { label: key, answered: 0, correct: 0, total: 0 };
+        }
+        typeMap[key].total += 1;
+        if (item.answered) {
+          typeMap[key].answered += 1;
+          if (item.isCorrect) {
+            typeMap[key].correct += 1;
+          }
+        }
+      }
+    }
+    const typeBreakdown = Object.values(typeMap).sort((a, b) => b.answered - a.answered || b.total - a.total);
+
+    // Next recommended quiz (in-progress first, then latest unstarted)
+    const nextQuiz =
+      quizHistory.find((q) => (q.submissionsCount ?? 0) > 0 && (q.submissionsCount ?? 0) < 7) ||
+      quizHistory.find((q) => (q.submissionsCount ?? 0) === 0) ||
+      null;
+
+    return {
+      totalQuizzes,
+      totalPossibleItems,
+      totalPoints,
+      totalAnswered,
+      completedCount,
+      inProgressCount,
+      openCount,
+      accuracy,
+      completionPct,
+      remainingItems,
+      tierCounts,
+      typeBreakdown,
+      nextQuiz,
+    };
+  }, [quizHistory]);
+
   if (authStatus === "loading" || loading) {
     return <HubLoading />;
-  }
-
-  function getInitials(fn: string, ln: string) {
-    return `${fn[0] || ""}${ln[0] || ""}`.toUpperCase();
   }
 
   function toggleExpand(quizId: number) {
@@ -209,15 +261,6 @@ export default function QuizHubPage() {
     }
   }
 
-  // Personal stats across all quizzes
-  const totalUserPoints = quizHistory.reduce((sum, q) => sum + (q.score || 0), 0);
-  const totalAnswered = quizHistory.reduce((sum, q) => sum + (q.submissionsCount || 0), 0);
-  const completedCount = quizHistory.filter((q) => (q.submissionsCount ?? 0) >= 7).length;
-  const inProgressCount = quizHistory.filter(
-    (q) => (q.submissionsCount ?? 0) > 0 && (q.submissionsCount ?? 0) < 7
-  ).length;
-  const openCount = quizHistory.filter((q) => (q.submissionsCount ?? 0) < 7).length;
-
   const filteredQuizzes = quizHistory.filter((week) => {
     const subCount = week.submissionsCount ?? 0;
     const isCompleted = subCount >= 7;
@@ -237,57 +280,87 @@ export default function QuizHubPage() {
 
   return (
     <div style={{ background: "#f8fafc", minHeight: "100vh", padding: "0 0 100px", paddingTop: 0 }}>
-      {/* Brand Cover Banner */}
+      {/* Clean Top Bar ABOVE the Banner (zero overlap on banner image) */}
       <div
-        onClick={() => setActiveLightboxImg("/quiz-cover-banner.png")}
         style={{
-          backgroundImage: "url('/quiz-cover-banner.png')",
-          backgroundSize: "cover",
-          backgroundPosition: "center 60%",
-          height: "170px",
-          position: "relative",
-          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "10px 14px",
+          background: "#ffffff",
+          borderBottom: "1px solid #e2e8f0",
         }}
       >
         <button
-          onClick={(e) => {
-            e.stopPropagation();
-            router.push("/feed");
-          }}
+          type="button"
+          onClick={() => router.push("/feed")}
           aria-label="Back to Feed"
           style={{
-            position: "absolute",
-            top: "16px",
-            left: "16px",
-            background: "rgba(15,23,42,0.5)",
-            border: "none",
-            borderRadius: "50%",
-            width: "36px",
-            height: "36px",
-            color: "white",
-            fontSize: "1.1rem",
-            cursor: "pointer",
-            display: "flex",
+            display: "inline-flex",
             alignItems: "center",
-            justifyContent: "center",
+            gap: "6px",
+            background: "#f1f5f9",
+            border: "1px solid #e2e8f0",
+            borderRadius: "999px",
+            padding: "6px 12px",
+            color: "#0f172a",
+            fontSize: "0.8rem",
+            fontWeight: 700,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
           }}
         >
-          ←
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M19 12H5" />
+            <path d="M12 19l-7-7 7-7" />
+          </svg>
+          <span>Back to Feed</span>
         </button>
+
+        <span style={{ fontSize: "0.82rem", fontWeight: 800, color: "#0e7490", whiteSpace: "nowrap" }}>
+          Quiz for Christ
+        </span>
       </div>
 
-      {/* Thanksgiving Mystery Prize Hero Card */}
-      <div style={{ padding: "0 16px", marginTop: "-32px", position: "relative", zIndex: 2 }}>
+      {/* Full Uncropped Grand Prizes Banner — 100% visible, nothing cut off or hidden */}
+      <div
+        onClick={() => setActiveLightboxImg(BANNER_SRC)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") setActiveLightboxImg(BANNER_SRC);
+        }}
+        aria-label="View full Grand Prizes & Giveaway banner"
+        style={{
+          width: "100%",
+          background: "#0b192c",
+          cursor: "zoom-in",
+          lineHeight: 0,
+        }}
+      >
+        <img
+          src={BANNER_SRC}
+          alt="Quiz for Christ Thanksgiving Party Special Grand Prizes & Giveaway"
+          style={{
+            width: "100%",
+            height: "auto",
+            display: "block",
+          }}
+        />
+      </div>
+
+      {/* Thanksgiving Grand Prizes & Giveaway Hero Card (cleanly below banner, zero overlap) */}
+      <div style={{ padding: "14px 16px 0" }}>
         <div
           style={{
             background: "linear-gradient(135deg, #0f172a 0%, #0e7490 65%, #155e75 100%)",
             borderRadius: "20px",
             padding: "18px",
             color: "white",
-            boxShadow: "0 10px 28px rgba(15, 23, 42, 0.18)",
+            boxShadow: "0 10px 28px rgba(15, 23, 42, 0.14)",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "8px", flexWrap: "wrap" }}>
             <span
               style={{
                 background: "rgba(245, 158, 11, 0.22)",
@@ -301,7 +374,7 @@ export default function QuizHubPage() {
                 whiteSpace: "nowrap",
               }}
             >
-              THANKSGIVING PARTY SPECIAL
+              DEC 13, 2026 · THANKSGIVING SPECIAL
             </span>
             {openAccess && (
               <span
@@ -320,14 +393,14 @@ export default function QuizHubPage() {
             )}
           </div>
 
-          <h1 style={{ fontSize: "1.25rem", fontWeight: 800, margin: "0 0 4px", lineHeight: 1.25 }}>
-            Mystery Prize Quiz Challenge
+          <h1 style={{ fontSize: "1.2rem", fontWeight: 800, margin: "0 0 6px", lineHeight: 1.25 }}>
+            Grand Prizes &amp; Giveaway
           </h1>
-          <p style={{ fontSize: "0.82rem", color: "#cffafe", margin: "0 0 14px", lineHeight: 1.45 }}>
-            Take any Sunday quiz right now and boost your score before the Thanksgiving Party.
+          <p style={{ fontSize: "0.82rem", color: "#e0f2fe", margin: "0 0 14px", lineHeight: 1.48 }}>
+            Review our Sunday sermons and answer quizzes to rack up your highest score. Top scorers win prizes and enter the Grand Prize draw, plus exciting raffle giveaways on Sunday, Dec 13 at HGF Church.
           </p>
 
-          {/* 2-Tier Mystery Prize Cards (Zero Spoilers) */}
+          {/* 2 Prize Highlights */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "14px" }}>
             <div
               style={{
@@ -338,7 +411,7 @@ export default function QuizHubPage() {
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
                   <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
                   <path d="M4 22h16" />
@@ -347,14 +420,14 @@ export default function QuizHubPage() {
                   <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
                 </svg>
                 <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "#fde68a", whiteSpace: "nowrap" }}>
-                  1 Grand Prize
+                  Grand Prizes
                 </span>
               </div>
-              <div style={{ fontSize: "0.84rem", fontWeight: 800, color: "white", marginBottom: "2px" }}>
-                Mystery Grand Prize
+              <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "white", marginBottom: "3px", lineHeight: 1.3 }}>
+                2 British Shorthair Kittens
               </div>
               <div style={{ fontSize: "0.7rem", color: "#e0f2fe", lineHeight: 1.35 }}>
-                Qualifiers face off in a live tie-breaker game at the party.
+                Highest scorers win prizes and enter our Grand Prize draw.
               </div>
             </div>
 
@@ -367,7 +440,7 @@ export default function QuizHubPage() {
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#67e8f9" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#67e8f9" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <polyline points="20 12 20 22 4 22 4 12" />
                   <rect x="2" y="7" width="20" height="5" />
                   <line x1="12" y1="22" x2="12" y2="7" />
@@ -375,14 +448,14 @@ export default function QuizHubPage() {
                   <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
                 </svg>
                 <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "#a5f3fc", whiteSpace: "nowrap" }}>
-                  4 Winners
+                  Prizes &amp; Raffle
                 </span>
               </div>
-              <div style={{ fontSize: "0.84rem", fontWeight: 800, color: "white", marginBottom: "2px" }}>
-                Surprise Prizes
+              <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "white", marginBottom: "3px", lineHeight: 1.3 }}>
+                Gadgets, Home &amp; More
               </div>
               <div style={{ fontSize: "0.7rem", color: "#e0f2fe", lineHeight: 1.35 }}>
-                4 more top scorers win secret rewards revealed live.
+                Headphones, speakers w/ mic, solar lights, clippers, fans, power banks, towels, umbrellas &amp; more.
               </div>
             </div>
           </div>
@@ -400,21 +473,27 @@ export default function QuizHubPage() {
           >
             <div style={{ flex: 1, borderRight: "1px solid rgba(255,255,255,0.12)" }}>
               <span style={{ display: "block", fontSize: "1.05rem", fontWeight: 800, color: "#fde68a" }}>
-                {totalUserPoints}
+                {personalStats.totalPoints}
               </span>
               <span style={{ fontSize: "0.66rem", color: "#cbd5e1", fontWeight: 600 }}>Your Points</span>
             </div>
             <div style={{ flex: 1, borderRight: "1px solid rgba(255,255,255,0.12)" }}>
               <span style={{ display: "block", fontSize: "1.05rem", fontWeight: 800, color: "#67e8f9" }}>
-                {totalAnswered}
+                {personalStats.totalAnswered}
               </span>
               <span style={{ fontSize: "0.66rem", color: "#cbd5e1", fontWeight: 600 }}>Items Done</span>
             </div>
-            <div style={{ flex: 1 }}>
+            <div style={{ flex: 1, borderRight: "1px solid rgba(255,255,255,0.12)" }}>
               <span style={{ display: "block", fontSize: "1.05rem", fontWeight: 800, color: "white" }}>
-                {completedCount}/{quizHistory.length}
+                {personalStats.completedCount}/{personalStats.totalQuizzes}
               </span>
               <span style={{ fontSize: "0.66rem", color: "#cbd5e1", fontWeight: 600 }}>Quizzes Done</span>
+            </div>
+            <div style={{ flex: 1 }}>
+              <span style={{ display: "block", fontSize: "1.05rem", fontWeight: 800, color: "#86efac" }}>
+                {personalStats.totalAnswered > 0 ? `${personalStats.accuracy}%` : "—"}
+              </span>
+              <span style={{ fontSize: "0.66rem", color: "#cbd5e1", fontWeight: 600 }}>Accuracy</span>
             </div>
           </div>
         </div>
@@ -436,6 +515,7 @@ export default function QuizHubPage() {
         }}
       >
         <button
+          type="button"
           onClick={() => {
             setActiveTab("quizzes");
             if (typeof window !== "undefined") {
@@ -458,10 +538,11 @@ export default function QuizHubPage() {
           All Quizzes ({quizHistory.length})
         </button>
         <button
+          type="button"
           onClick={() => {
-            setActiveTab("leaderboard");
+            setActiveTab("analytics");
             if (typeof window !== "undefined") {
-              window.history.replaceState(null, "", "/quiz/hub?tab=leaderboard");
+              window.history.replaceState(null, "", "/quiz/hub?tab=analytics");
             }
           }}
           style={{
@@ -469,15 +550,15 @@ export default function QuizHubPage() {
             padding: "13px 0",
             background: "none",
             border: "none",
-            borderBottom: activeTab === "leaderboard" ? `3px solid ${PRIMARY}` : "3px solid transparent",
-            color: activeTab === "leaderboard" ? PRIMARY : "#64748b",
+            borderBottom: activeTab === "analytics" ? `3px solid ${PRIMARY}` : "3px solid transparent",
+            color: activeTab === "analytics" ? PRIMARY : "#64748b",
             fontWeight: 700,
             fontSize: "0.9rem",
             cursor: "pointer",
             whiteSpace: "nowrap",
           }}
         >
-          Leaderboard
+          My Analytics
         </button>
       </div>
 
@@ -497,16 +578,17 @@ export default function QuizHubPage() {
             >
               {(
                 [
-                  { id: "all", label: `All (${quizHistory.length})` },
-                  { id: "open", label: `Open (${openCount})` },
-                  { id: "in_progress", label: `In Progress (${inProgressCount})` },
-                  { id: "completed", label: `Completed (${completedCount})` },
+                  { id: "all", label: `All (${personalStats.totalQuizzes})` },
+                  { id: "open", label: `Open (${personalStats.openCount})` },
+                  { id: "in_progress", label: `In Progress (${personalStats.inProgressCount})` },
+                  { id: "completed", label: `Completed (${personalStats.completedCount})` },
                 ] as { id: QuizFilter; label: string }[]
               ).map((chip) => {
                 const isActive = quizFilter === chip.id;
                 return (
                   <button
                     key={chip.id}
+                    type="button"
                     onClick={() => setQuizFilter(chip.id)}
                     style={{
                       padding: "7px 14px",
@@ -853,167 +935,318 @@ export default function QuizHubPage() {
             </div>
           </div>
         ) : (
-          <div>
-            {/* All-Time Standings First (for Thanksgiving Qualifiers!) */}
+          /* ═══ Personal Analytics Tab (Individual Stats Only — No Public Leaderboard) ═══ */
+          <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+            {/* Overall Mastery Card */}
             <div
               style={{
                 background: "white",
                 borderRadius: "18px",
                 padding: "16px",
                 boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
-                border: "1px solid #f1f5f9",
-                marginBottom: "16px",
+                border: "1px solid #e2e8f0",
               }}
             >
-              <h3 style={{ fontSize: "0.94rem", fontWeight: 800, color: "#0f172a", margin: "0 0 4px" }}>
-                Thanksgiving Qualifiers — All-Time Standings
-              </h3>
-              <p style={{ fontSize: "0.76rem", color: "#64748b", margin: "0 0 12px" }}>
-                Every correct answer counts toward the Mystery Grand Prize &amp; 4 Surprise Prizes.
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "6px" }}>
+                <h3 style={{ fontSize: "0.95rem", fontWeight: 800, color: "#0f172a", margin: 0 }}>
+                  Your Quiz Progress
+                </h3>
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    fontWeight: 800,
+                    color: "#0e7490",
+                    background: "#ecfeff",
+                    border: "1px solid #bae6fd",
+                    borderRadius: "999px",
+                    padding: "3px 10px",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {personalStats.completionPct}% Completed
+                </span>
+              </div>
+              <p style={{ fontSize: "0.78rem", color: "#64748b", margin: "0 0 12px", lineHeight: 1.45 }}>
+                {personalStats.remainingItems > 0
+                  ? `${personalStats.remainingItems} items left across all Sunday quizzes to boost your score.`
+                  : "Amazing work! You have answered every available quiz item."}
               </p>
-              {allTimeLeaders.length === 0 ? (
-                <p style={{ color: "#94a3b8", fontSize: "0.82rem", margin: 0, textAlign: "center", padding: "16px" }}>
-                  Standings are updating. Take a quiz to get on the board!
-                </p>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                  {allTimeLeaders.map((entry, index) => (
-                    <div
-                      key={entry.member.id}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: "8px 0",
-                        borderBottom: index < allTimeLeaders.length - 1 ? "1px solid #f1f5f9" : "none",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                        <span
-                          style={{
-                            fontSize: "0.85rem",
-                            fontWeight: 800,
-                            color:
-                              index === 0 ? "#eab308" : index === 1 ? "#94a3b8" : index === 2 ? "#b45309" : "#64748b",
-                            width: "22px",
-                          }}
-                        >
-                          {index + 1}
-                        </span>
-                        <div
-                          style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: "50%",
-                            background: PRIMARY,
-                            overflow: "hidden",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            flexShrink: 0,
-                          }}
-                        >
-                          {entry.member.profilePicture ? (
-                            <img
-                              src={`/uploads/profile_pictures/${entry.member.profilePicture}`}
-                              alt=""
-                              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                            />
-                          ) : (
-                            <span style={{ color: "white", fontSize: "0.8rem", fontWeight: 700 }}>
-                              {getInitials(entry.member.firstName, entry.member.lastName)}
-                            </span>
-                          )}
-                        </div>
-                        <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "#1e293b" }}>
-                          {entry.member.firstName} {entry.member.lastName}
-                        </span>
-                      </div>
-                      <span style={{ fontSize: "0.82rem", color: "#64748b", whiteSpace: "nowrap" }}>
-                        <strong style={{ color: PRIMARY, fontSize: "0.9rem" }}>{entry.score}</strong> pts
-                      </span>
-                    </div>
-                  ))}
+
+              {/* Progress Bar */}
+              <div
+                style={{
+                  width: "100%",
+                  height: "10px",
+                  borderRadius: "999px",
+                  background: "#f1f5f9",
+                  overflow: "hidden",
+                  marginBottom: "14px",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${personalStats.completionPct}%`,
+                    height: "100%",
+                    borderRadius: "999px",
+                    background: `linear-gradient(90deg, ${PRIMARY} 0%, #0e7490 100%)`,
+                    transition: "width 0.4s ease",
+                  }}
+                />
+              </div>
+
+              {/* 4 Personal KPI Tiles */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "12px" }}>
+                  <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", marginBottom: "2px" }}>
+                    Total Points
+                  </div>
+                  <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0e7490" }}>
+                    {personalStats.totalPoints}
+                  </div>
+                  <div style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
+                    Correct answers earned
+                  </div>
                 </div>
+
+                <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "12px" }}>
+                  <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", marginBottom: "2px" }}>
+                    Accuracy Rate
+                  </div>
+                  <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#15803d" }}>
+                    {personalStats.totalAnswered > 0 ? `${personalStats.accuracy}%` : "—"}
+                  </div>
+                  <div style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
+                    {personalStats.totalPoints} of {personalStats.totalAnswered} answered
+                  </div>
+                </div>
+
+                <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "12px" }}>
+                  <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", marginBottom: "2px" }}>
+                    Quizzes Finished
+                  </div>
+                  <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0f172a" }}>
+                    {personalStats.completedCount}
+                    <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "#94a3b8" }}>
+                      /{personalStats.totalQuizzes}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
+                    {personalStats.inProgressCount} in progress
+                  </div>
+                </div>
+
+                <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "12px" }}>
+                  <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", marginBottom: "2px" }}>
+                    Items Remaining
+                  </div>
+                  <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#b45309" }}>
+                    {personalStats.remainingItems}
+                  </div>
+                  <div style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
+                    Open points to earn
+                  </div>
+                </div>
+              </div>
+
+              {personalStats.nextQuiz && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenQuiz(personalStats.nextQuiz!)}
+                  style={{
+                    marginTop: "12px",
+                    width: "100%",
+                    background: PRIMARY,
+                    color: "white",
+                    border: "none",
+                    borderRadius: "12px",
+                    padding: "11px 16px",
+                    fontSize: "0.86rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {(personalStats.nextQuiz.submissionsCount ?? 0) > 0
+                    ? `Continue: ${personalStats.nextQuiz.title.split(/ — | - /)[0]}`
+                    : `Start Next Quiz: ${personalStats.nextQuiz.title.split(/ — | - /)[0]}`}
+                </button>
               )}
             </div>
 
-            {/* Weekly Leaderboard */}
+            {/* Personal Tiers Earned */}
             <div
               style={{
                 background: "white",
                 borderRadius: "18px",
                 padding: "16px",
                 boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
-                border: "1px solid #f1f5f9",
+                border: "1px solid #e2e8f0",
               }}
             >
-              <h3 style={{ fontSize: "0.92rem", fontWeight: 800, color: "#0f172a", margin: "0 0 12px" }}>
-                This Week&apos;s Top Scorers
+              <h3 style={{ fontSize: "0.92rem", fontWeight: 800, color: "#0f172a", margin: "0 0 10px" }}>
+                Your Completed Tiers
               </h3>
-              {weeklyLeaders.length === 0 ? (
-                <p style={{ color: "#94a3b8", fontSize: "0.82rem", margin: 0, textAlign: "center", padding: "16px" }}>
-                  No participants yet this week. Take this week&apos;s quiz to place!
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px", textAlign: "center" }}>
+                {[
+                  { label: "Perfect", sub: "7/7", count: personalStats.tierCounts.PERFECT, bg: "#fefce8", border: "#fde047", color: "#a16207" },
+                  { label: "Excellent", sub: "6/7", count: personalStats.tierCounts.EXCELLENT, bg: "#f0fdf4", border: "#86efac", color: "#15803d" },
+                  { label: "Good Job", sub: "5/7", count: personalStats.tierCounts.GOOD, bg: "#f0f9ff", border: "#7dd3fc", color: "#0369a1" },
+                  { label: "Done", sub: "≤4/7", count: personalStats.tierCounts.PARTICIPANT, bg: "#f8fafc", border: "#cbd5e1", color: "#475569" },
+                ].map((tier) => (
+                  <div
+                    key={tier.label}
+                    style={{
+                      background: tier.bg,
+                      border: `1px solid ${tier.border}`,
+                      borderRadius: "12px",
+                      padding: "10px 6px",
+                    }}
+                  >
+                    <div style={{ fontSize: "1.15rem", fontWeight: 800, color: tier.color }}>{tier.count}</div>
+                    <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "#1e293b", marginTop: "2px" }}>
+                      {tier.label}
+                    </div>
+                    <div style={{ fontSize: "0.64rem", color: "#64748b" }}>{tier.sub}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Performance by Challenge Type */}
+            {personalStats.typeBreakdown.length > 0 && (
+              <div
+                style={{
+                  background: "white",
+                  borderRadius: "18px",
+                  padding: "16px",
+                  boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
+                  border: "1px solid #e2e8f0",
+                }}
+              >
+                <h3 style={{ fontSize: "0.92rem", fontWeight: 800, color: "#0f172a", margin: "0 0 4px" }}>
+                  Accuracy by Challenge Type
+                </h3>
+                <p style={{ fontSize: "0.75rem", color: "#64748b", margin: "0 0 12px" }}>
+                  See which sermon challenge styles you score highest on.
+                </p>
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  {personalStats.typeBreakdown.map((t) => {
+                    const pct = t.answered > 0 ? Math.round((t.correct / t.answered) * 100) : 0;
+                    return (
+                      <div key={t.label}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "#1e293b" }}>{t.label}</span>
+                          <span style={{ fontSize: "0.76rem", fontWeight: 700, color: t.answered > 0 ? "#0e7490" : "#94a3b8" }}>
+                            {t.answered > 0 ? `${t.correct}/${t.answered} (${pct}%)` : `0/${t.total} played`}
+                          </span>
+                        </div>
+                        <div style={{ width: "100%", height: "8px", borderRadius: "999px", background: "#f1f5f9", overflow: "hidden" }}>
+                          <div
+                            style={{
+                              width: `${pct}%`,
+                              height: "100%",
+                              borderRadius: "999px",
+                              background: pct >= 80 ? "#16a34a" : pct >= 50 ? PRIMARY : "#f59e0b",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Sermon-by-Sermon Personal Score History */}
+            <div
+              style={{
+                background: "white",
+                borderRadius: "18px",
+                padding: "16px",
+                boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <h3 style={{ fontSize: "0.92rem", fontWeight: 800, color: "#0f172a", margin: "0 0 10px" }}>
+                Your Sermon Score History
+              </h3>
+              {quizHistory.length === 0 ? (
+                <p style={{ color: "#94a3b8", fontSize: "0.82rem", margin: 0, textAlign: "center", padding: "12px" }}>
+                  No quizzes taken yet. Jump into any Sunday sermon to start!
                 </p>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                  {weeklyLeaders.map((entry, index) => (
-                    <div
-                      key={entry.member.id}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: "8px 0",
-                        borderBottom: index < weeklyLeaders.length - 1 ? "1px solid #f1f5f9" : "none",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                        <span
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                  {quizHistory.map((week) => {
+                    const subCount = week.submissionsCount ?? 0;
+                    const isCompleted = subCount >= 7;
+                    const cleanTitle = week.title.split(/ — | - /)[0];
+                    const fillPct = Math.min(100, Math.round((subCount / 7) * 100));
+
+                    return (
+                      <div
+                        key={week.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "10px",
+                          padding: "10px 12px",
+                          borderRadius: "12px",
+                          background: "#f8fafc",
+                          border: "1px solid #f1f5f9",
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              fontSize: "0.84rem",
+                              fontWeight: 700,
+                              color: "#0f172a",
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {cleanTitle}
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "4px" }}>
+                            <div style={{ flex: 1, maxWidth: "120px", height: "6px", borderRadius: "999px", background: "#e2e8f0", overflow: "hidden" }}>
+                              <div
+                                style={{
+                                  width: `${fillPct}%`,
+                                  height: "100%",
+                                  borderRadius: "999px",
+                                  background: isCompleted ? "#16a34a" : PRIMARY,
+                                }}
+                              />
+                            </div>
+                            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", whiteSpace: "nowrap" }}>
+                              {subCount > 0 ? `${week.score} pts · ${subCount}/7` : "Not started"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenQuiz(week)}
                           style={{
-                            fontSize: "0.85rem",
-                            fontWeight: 800,
-                            color:
-                              index === 0 ? "#eab308" : index === 1 ? "#94a3b8" : index === 2 ? "#b45309" : "#64748b",
-                            width: "22px",
-                          }}
-                        >
-                          {index + 1}
-                        </span>
-                        <div
-                          style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: "50%",
-                            background: PRIMARY,
-                            overflow: "hidden",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
+                            background: isCompleted ? "#ffffff" : PRIMARY,
+                            color: isCompleted ? "#334155" : "white",
+                            border: isCompleted ? "1px solid #cbd5e1" : "none",
+                            borderRadius: "8px",
+                            padding: "6px 12px",
+                            fontSize: "0.75rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
                             flexShrink: 0,
                           }}
                         >
-                          {entry.member.profilePicture ? (
-                            <img
-                              src={`/uploads/profile_pictures/${entry.member.profilePicture}`}
-                              alt=""
-                              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                            />
-                          ) : (
-                            <span style={{ color: "white", fontSize: "0.8rem", fontWeight: 700 }}>
-                              {getInitials(entry.member.firstName, entry.member.lastName)}
-                            </span>
-                          )}
-                        </div>
-                        <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "#1e293b" }}>
-                          {entry.member.firstName} {entry.member.lastName}
-                        </span>
+                          {isCompleted ? "Review" : subCount > 0 ? "Continue" : "Start"}
+                        </button>
                       </div>
-                      <span style={{ fontSize: "0.85rem", fontWeight: 700, color: PRIMARY }}>
-                        {entry.score}/7
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1028,7 +1261,7 @@ export default function QuizHubPage() {
         message={
           <div style={{ display: "flex", flexDirection: "column", gap: "10px", textAlign: "left" }}>
             <p style={{ margin: 0, color: "#334155", fontSize: "0.9rem", lineHeight: 1.5 }}>
-              All 7 challenges unlock immediately for 7 days and count toward your All-Time score.
+              All 7 challenges unlock immediately for 7 days and count toward your total score.
             </p>
             <p style={{ margin: 0, fontSize: "0.8rem", color: "#64748b" }}>
               You can have one active quiz at a time.
