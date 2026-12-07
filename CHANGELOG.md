@@ -1,3 +1,8 @@
+## [v2.109.3] — 2026-12-07
+### Added
+- **Stage Shortcuts Cheat-Sheet Modal (`components/raffle/StageRaffle3D.tsx`)**:
+  - Added a **`Shortcuts (?)`** button in the top operator bar (hidden in Fullscreen) and `?` / `H` keyboard toggle to review all stage shortcuts anytime without cluttering the broadcast fullscreen view.
+
 ## [v2.109.2] — 2026-12-07
 ### Improved
 - **Clean Broadcast Fullscreen Mode & Keyboard Shortcuts (`components/raffle/StageRaffle3D.tsx`)**:

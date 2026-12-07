@@ -104,6 +104,7 @@ export default function StageRaffle3D() {
   const [currentWinner, setCurrentWinner] = useState<RaffleParticipant | null>(null);
   const [winnersDrawerOpen, setWinnersDrawerOpen] = useState(false);
   const [prizePickerOpen, setPrizePickerOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetPassword, setResetPassword] = useState("");
   const [resetPasswordError, setResetPasswordError] = useState("");
@@ -587,7 +588,7 @@ export default function StageRaffle3D() {
       const key = e.key.toLowerCase();
       if (e.code === "Space") {
         e.preventDefault();
-        if (phase === "idle" && !prizePickerOpen && !resetModalOpen) handleStartDraw();
+        if (phase === "idle" && !prizePickerOpen && !resetModalOpen && !shortcutsModalOpen) handleStartDraw();
       } else if (e.code === "Enter" && phase === "revealed") {
         e.preventDefault();
         handleConfirmWinner();
@@ -605,10 +606,14 @@ export default function StageRaffle3D() {
       } else if (key === "w") {
         e.preventDefault();
         setWinnersDrawerOpen((o) => !o);
+      } else if (key === "?" || key === "h") {
+        e.preventDefault();
+        setShortcutsModalOpen((o) => !o);
       } else if (e.code === "Escape") {
         setPrizePickerOpen(false);
         setWinnersDrawerOpen(false);
         setResetModalOpen(false);
+        setShortcutsModalOpen(false);
       } else if (key === "f") {
         toggleFullscreen();
       } else if (key === "m") {
@@ -623,6 +628,7 @@ export default function StageRaffle3D() {
     phase,
     prizePickerOpen,
     resetModalOpen,
+    shortcutsModalOpen,
     handleStartDraw,
     handleConfirmWinner,
     handleRedrawNotPresent,
@@ -894,6 +900,24 @@ export default function StageRaffle3D() {
               }}
             >
               Winners ({winnersHistory.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShortcutsModalOpen(true)}
+              style={{
+                background: "rgba(255,255,255,0.1)",
+                color: "#e2e8f0",
+                border: "1px solid rgba(255,255,255,0.18)",
+                borderRadius: "10px",
+                padding: "7px 12px",
+                fontSize: "0.76rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Shortcuts (?)
             </button>
 
             <button
@@ -1474,6 +1498,103 @@ export default function StageRaffle3D() {
             >
               Reset Raffle Pool
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Stage Keyboard Shortcuts Cheat-Sheet Modal */}
+      {shortcutsModalOpen && (
+        <div
+          onClick={() => setShortcutsModalOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 85,
+            background: "rgba(0,0,0,0.68)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#0b192c",
+              border: "1.5px solid rgba(78, 177, 203, 0.5)",
+              borderRadius: "18px",
+              padding: "22px 24px",
+              width: "100%",
+              maxWidth: "460px",
+              boxShadow: "0 20px 60px rgba(0,0,0,0.65)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px" }}>
+              <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 800, color: "#fde68a" }}>
+                Stage Keyboard Shortcuts
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(false)}
+                style={{
+                  background: "rgba(255,255,255,0.1)",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "8px",
+                  width: "30px",
+                  height: "30px",
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {[
+                { key: "Space", desc: "Draw Winner (spin the 3D stage)" },
+                { key: "Enter", desc: "Confirm Winner & Next Draw" },
+                { key: "S", desc: "Skip Winner (Not Present)" },
+                { key: "C", desc: "Cycle Category (All → Adults → Youth → Kids)" },
+                { key: "P", desc: "Open / Close Prizes Picker" },
+                { key: "W", desc: "Open / Close Winners List Drawer" },
+                { key: "B", desc: "Toggle Christmas Background Music" },
+                { key: "M", desc: "Mute / Unmute All Audio" },
+                { key: "F", desc: "Toggle Clean Broadcast Fullscreen" },
+                { key: "? / H", desc: "Show / Hide This Shortcuts Guide" },
+                { key: "Esc", desc: "Close Any Open Popup" },
+              ].map((item) => (
+                <div
+                  key={item.key}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    padding: "7px 10px",
+                    borderRadius: "10px",
+                    background: "rgba(255,255,255,0.05)",
+                  }}
+                >
+                  <span style={{ fontSize: "0.82rem", color: "#e2e8f0" }}>{item.desc}</span>
+                  <kbd
+                    style={{
+                      background: "#1e293b",
+                      color: "#67e8f9",
+                      border: "1px solid rgba(78, 177, 203, 0.45)",
+                      borderRadius: "6px",
+                      padding: "3px 9px",
+                      fontSize: "0.74rem",
+                      fontWeight: 800,
+                      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {item.key}
+                  </kbd>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
