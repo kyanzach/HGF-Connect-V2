@@ -187,6 +187,21 @@ export default function StageRaffle3D() {
 
   const activePrizeLabel = customPrize.trim() || selectedPrize;
 
+  const categoryDisplayLabel =
+    poolFilter === "Adult"
+      ? "Adults Only"
+      : poolFilter === "Youth"
+        ? "Youth Only"
+        : poolFilter === "Kids"
+          ? "Kids Only"
+          : "All Active Members";
+
+  const cycleCategory = useCallback(() => {
+    if (phase === "spinning" || phase === "suspense") return;
+    const order: PoolFilter[] = ["all", "Adult", "Youth", "Kids"];
+    setPoolFilter((prev) => order[(order.indexOf(prev) + 1) % order.length]);
+  }, [phase]);
+
   // Build / rebuild Three.js 3D Stage Scene
   useEffect(() => {
     const container = mountRef.current;
@@ -562,27 +577,60 @@ export default function StageRaffle3D() {
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
 
-  // Keyboard shortcuts for stage operator (Space = Draw, Enter = Confirm, F = Fullscreen, M = Mute, B = Suspense Bed)
+  // Keyboard shortcuts for silent stage operation:
+  // Space = Draw, Enter = Confirm Winner, S = Skip (Not Present),
+  // C = Cycle Category, P = Toggle Prizes, W = Winners Drawer,
+  // B = Christmas Music, M = Mute, F = Fullscreen, Esc = Close Popovers
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const key = e.key.toLowerCase();
       if (e.code === "Space") {
         e.preventDefault();
-        if (phase === "idle") handleStartDraw();
+        if (phase === "idle" && !prizePickerOpen && !resetModalOpen) handleStartDraw();
       } else if (e.code === "Enter" && phase === "revealed") {
         e.preventDefault();
         handleConfirmWinner();
-      } else if (e.key.toLowerCase() === "f") {
+      } else if (key === "s" && phase === "revealed") {
+        e.preventDefault();
+        handleRedrawNotPresent();
+      } else if (key === "c") {
+        e.preventDefault();
+        cycleCategory();
+      } else if (key === "p") {
+        e.preventDefault();
+        if (phase !== "spinning" && phase !== "suspense") {
+          setPrizePickerOpen((o) => !o);
+        }
+      } else if (key === "w") {
+        e.preventDefault();
+        setWinnersDrawerOpen((o) => !o);
+      } else if (e.code === "Escape") {
+        setPrizePickerOpen(false);
+        setWinnersDrawerOpen(false);
+        setResetModalOpen(false);
+      } else if (key === "f") {
         toggleFullscreen();
-      } else if (e.key.toLowerCase() === "m") {
+      } else if (key === "m") {
         toggleMute();
-      } else if (e.key.toLowerCase() === "b") {
+      } else if (key === "b") {
         toggleChristmasMusic();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [phase, handleStartDraw, handleConfirmWinner, toggleFullscreen, toggleMute, toggleChristmasMusic]);
+  }, [
+    phase,
+    prizePickerOpen,
+    resetModalOpen,
+    handleStartDraw,
+    handleConfirmWinner,
+    handleRedrawNotPresent,
+    cycleCategory,
+    toggleFullscreen,
+    toggleMute,
+    toggleChristmasMusic,
+  ]);
 
   const handleLoadCustomAudio = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -651,201 +699,286 @@ export default function StageRaffle3D() {
         }}
       />
 
-      {/* Top Operator Bar */}
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 20,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "12px",
-          padding: "14px 20px",
-          background: "linear-gradient(180deg, rgba(3,8,18,0.88) 0%, rgba(3,8,18,0) 100%)",
-          opacity: phase === "spinning" || phase === "suspense" ? 0.35 : 1,
-          transition: "opacity 0.35s ease",
-          flexWrap: "wrap",
-        }}
-      >
-        {/* Left: Back + Title */}
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          <button
-            type="button"
-            onClick={() => router.push("/admin")}
-            style={{
-              background: "rgba(255,255,255,0.1)",
-              color: "#e2e8f0",
-              border: "1px solid rgba(255,255,255,0.18)",
-              borderRadius: "10px",
-              padding: "7px 12px",
-              fontSize: "0.78rem",
-              fontWeight: 700,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            ← Admin
-          </button>
-          <div>
-            <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "#fbbf24", letterSpacing: "0.12em", textTransform: "uppercase" }}>
-              HGF Thanksgiving Party Special
-            </div>
-            <div style={{ fontSize: "1.05rem", fontWeight: 800, color: "#ffffff" }}>
-              Grand Stage Raffle · {eligibleParticipants.length} Eligible Active
+      {/* Top Operator Bar (hidden in Fullscreen for pure broadcast stage look) */}
+      {!isFullscreen && (
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            zIndex: 20,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            padding: "14px 20px",
+            background: "linear-gradient(180deg, rgba(3,8,18,0.88) 0%, rgba(3,8,18,0) 100%)",
+            opacity: phase === "spinning" || phase === "suspense" ? 0.35 : 1,
+            transition: "opacity 0.35s ease",
+            flexWrap: "wrap",
+          }}
+        >
+          {/* Left: Back + Title */}
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <button
+              type="button"
+              onClick={() => router.push("/admin")}
+              style={{
+                background: "rgba(255,255,255,0.1)",
+                color: "#e2e8f0",
+                border: "1px solid rgba(255,255,255,0.18)",
+                borderRadius: "10px",
+                padding: "7px 12px",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              ← Admin
+            </button>
+            <div>
+              <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "#fbbf24", letterSpacing: "0.12em", textTransform: "uppercase" }}>
+                HGF Thanksgiving Party Special
+              </div>
+              <div style={{ fontSize: "1.05rem", fontWeight: 800, color: "#ffffff" }}>
+                Grand Stage Raffle · {eligibleParticipants.length} Eligible Active
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Right: Pool Filter + Audio + Winners + Fullscreen */}
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-          {/* Active Pool Filter */}
+          {/* Right: Prizes + Pool Filter + Audio + Winners + Fullscreen */}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            {/* Prizes Button */}
+            <button
+              type="button"
+              disabled={phase === "spinning" || phase === "suspense"}
+              onClick={() => setPrizePickerOpen((o) => !o)}
+              style={{
+                background: prizePickerOpen ? "#fbbf24" : "rgba(251, 191, 36, 0.18)",
+                color: prizePickerOpen ? "#09111f" : "#fde68a",
+                border: "1px solid rgba(251, 191, 36, 0.5)",
+                borderRadius: "10px",
+                padding: "7px 13px",
+                fontSize: "0.76rem",
+                fontWeight: 800,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Prizes (P)
+            </button>
+
+            {/* Active Pool Filter */}
+            <div
+              style={{
+                display: "flex",
+                background: "rgba(15, 23, 42, 0.72)",
+                border: "1px solid rgba(255,255,255,0.16)",
+                borderRadius: "10px",
+                padding: "3px",
+                gap: "3px",
+              }}
+            >
+              {(
+                [
+                  { id: "all", label: `All (${counts.all})` },
+                  { id: "Adult", label: `Adults (${counts.adult})` },
+                  { id: "Youth", label: `Youth (${counts.youth})` },
+                  { id: "Kids", label: `Kids (${counts.kids})` },
+                ] as { id: PoolFilter; label: string }[]
+              ).map((f) => {
+                const active = poolFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    disabled={phase === "spinning" || phase === "suspense"}
+                    onClick={() => setPoolFilter(f.id)}
+                    style={{
+                      background: active ? "#4EB1CB" : "transparent",
+                      color: active ? "#03131f" : "#cbd5e1",
+                      border: "none",
+                      borderRadius: "7px",
+                      padding: "5px 10px",
+                      fontSize: "0.74rem",
+                      fontWeight: 800,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Christmas Music Toggle */}
+            <button
+              type="button"
+              onClick={toggleChristmasMusic}
+              style={{
+                background: christmasMusicOn ? "rgba(251, 191, 36, 0.25)" : "rgba(255,255,255,0.1)",
+                color: christmasMusicOn ? "#fde68a" : "#e2e8f0",
+                border: christmasMusicOn ? "1px solid #fbbf24" : "1px solid rgba(255,255,255,0.18)",
+                borderRadius: "10px",
+                padding: "7px 12px",
+                fontSize: "0.76rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {christmasMusicOn ? "Christmas Music: ON" : "Christmas Music: OFF"}
+            </button>
+
+            {/* Optional Custom MP3 Loader */}
+            <input
+              ref={audioInputRef}
+              type="file"
+              accept="audio/mpeg,audio/mp3,audio/wav,audio/*"
+              onChange={handleLoadCustomAudio}
+              style={{ display: "none" }}
+            />
+            <button
+              type="button"
+              onClick={() => audioInputRef.current?.click()}
+              title={customTrackName ? `Loaded: ${customTrackName}` : "Load custom stage MP3"}
+              style={{
+                background: customTrackName ? "rgba(78, 177, 203, 0.25)" : "rgba(255,255,255,0.1)",
+                color: customTrackName ? "#a5f3fc" : "#e2e8f0",
+                border: "1px solid rgba(255,255,255,0.18)",
+                borderRadius: "10px",
+                padding: "7px 12px",
+                fontSize: "0.76rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {customTrackName ? "Custom Audio Loaded" : "Load MP3"}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleMute}
+              style={{
+                background: muted ? "rgba(239, 68, 68, 0.25)" : "rgba(255,255,255,0.1)",
+                color: muted ? "#fca5a5" : "#e2e8f0",
+                border: "1px solid rgba(255,255,255,0.18)",
+                borderRadius: "10px",
+                padding: "7px 12px",
+                fontSize: "0.76rem",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {muted ? "Muted" : "Sound ON"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWinnersDrawerOpen(true)}
+              style={{
+                background: "rgba(255,255,255,0.1)",
+                color: "#fde68a",
+                border: "1px solid rgba(251, 191, 36, 0.35)",
+                borderRadius: "10px",
+                padding: "7px 12px",
+                fontSize: "0.76rem",
+                fontWeight: 800,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Winners ({winnersHistory.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              style={{
+                background: "#4EB1CB",
+                color: "#03131f",
+                border: "none",
+                borderRadius: "10px",
+                padding: "7px 13px",
+                fontSize: "0.76rem",
+                fontWeight: 800,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Fullscreen
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Clean Broadcast Centered Header (ONLY shown in Fullscreen Mode) */}
+      {isFullscreen && (
+        <div
+          style={{
+            position: "absolute",
+            top: "26px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 18,
+            textAlign: "center",
+            pointerEvents: "none",
+            width: "min(900px, 92vw)",
+          }}
+        >
           <div
             style={{
-              display: "flex",
-              background: "rgba(15, 23, 42, 0.72)",
-              border: "1px solid rgba(255,255,255,0.16)",
-              borderRadius: "10px",
-              padding: "3px",
-              gap: "3px",
+              fontSize: "clamp(0.85rem, 1.3vw, 1.1rem)",
+              fontWeight: 800,
+              color: "#fbbf24",
+              letterSpacing: "0.24em",
+              textTransform: "uppercase",
+              marginBottom: "6px",
+              textShadow: "0 2px 12px rgba(0,0,0,0.65)",
             }}
           >
-            {(
-              [
-                { id: "all", label: `All (${counts.all})` },
-                { id: "Adult", label: `Adults (${counts.adult})` },
-                { id: "Youth", label: `Youth (${counts.youth})` },
-                { id: "Kids", label: `Kids (${counts.kids})` },
-              ] as { id: PoolFilter; label: string }[]
-            ).map((f) => {
-              const active = poolFilter === f.id;
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  disabled={phase === "spinning" || phase === "suspense"}
-                  onClick={() => setPoolFilter(f.id)}
-                  style={{
-                    background: active ? "#4EB1CB" : "transparent",
-                    color: active ? "#03131f" : "#cbd5e1",
-                    border: "none",
-                    borderRadius: "7px",
-                    padding: "5px 10px",
-                    fontSize: "0.74rem",
-                    fontWeight: 800,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {f.label}
-                </button>
-              );
-            })}
+            HGF Thanksgiving Party Special
           </div>
-
-          {/* Christmas Music Toggle */}
-          <button
-            type="button"
-            onClick={toggleChristmasMusic}
+          <div
             style={{
-              background: christmasMusicOn ? "rgba(251, 191, 36, 0.25)" : "rgba(255,255,255,0.1)",
-              color: christmasMusicOn ? "#fde68a" : "#e2e8f0",
-              border: christmasMusicOn ? "1px solid #fbbf24" : "1px solid rgba(255,255,255,0.18)",
-              borderRadius: "10px",
-              padding: "7px 12px",
-              fontSize: "0.76rem",
-              fontWeight: 700,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
+              fontSize: "clamp(2.2rem, 4.4vw, 3.8rem)",
+              fontWeight: 900,
+              color: "#ffffff",
+              letterSpacing: "0.02em",
+              lineHeight: 1.08,
+              textShadow: "0 6px 28px rgba(0,0,0,0.7)",
             }}
           >
-            {christmasMusicOn ? "Christmas Music: ON" : "Christmas Music: OFF"}
-          </button>
-
-          {/* Optional Custom MP3 Loader */}
-          <input
-            ref={audioInputRef}
-            type="file"
-            accept="audio/mpeg,audio/mp3,audio/wav,audio/*"
-            onChange={handleLoadCustomAudio}
-            style={{ display: "none" }}
-          />
-          <button
-            type="button"
-            onClick={() => audioInputRef.current?.click()}
-            title={customTrackName ? `Loaded: ${customTrackName}` : "Load custom stage MP3"}
+            Grand Stage Raffle
+          </div>
+          <div
             style={{
-              background: customTrackName ? "rgba(78, 177, 203, 0.25)" : "rgba(255,255,255,0.1)",
-              color: customTrackName ? "#a5f3fc" : "#e2e8f0",
-              border: "1px solid rgba(255,255,255,0.18)",
-              borderRadius: "10px",
-              padding: "7px 12px",
-              fontSize: "0.76rem",
-              fontWeight: 700,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {customTrackName ? "Custom Audio Loaded" : "Load MP3"}
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleMute}
-            style={{
-              background: muted ? "rgba(239, 68, 68, 0.25)" : "rgba(255,255,255,0.1)",
-              color: muted ? "#fca5a5" : "#e2e8f0",
-              border: "1px solid rgba(255,255,255,0.18)",
-              borderRadius: "10px",
-              padding: "7px 12px",
-              fontSize: "0.76rem",
-              fontWeight: 700,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {muted ? "Muted" : "Sound ON"}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setWinnersDrawerOpen(true)}
-            style={{
-              background: "rgba(255,255,255,0.1)",
-              color: "#fde68a",
-              border: "1px solid rgba(251, 191, 36, 0.35)",
-              borderRadius: "10px",
-              padding: "7px 12px",
-              fontSize: "0.76rem",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "10px",
+              marginTop: "10px",
+              padding: "5px 18px",
+              borderRadius: "999px",
+              background: "rgba(6, 17, 34, 0.65)",
+              border: "1px solid rgba(78, 177, 203, 0.45)",
+              fontSize: "clamp(0.9rem, 1.35vw, 1.12rem)",
               fontWeight: 800,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
+              color: "#a5f3fc",
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
             }}
           >
-            Winners ({winnersHistory.length})
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            style={{
-              background: "#4EB1CB",
-              color: "#03131f",
-              border: "none",
-              borderRadius: "10px",
-              padding: "7px 13px",
-              fontSize: "0.76rem",
-              fontWeight: 800,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
-          </button>
+            <span>{categoryDisplayLabel}</span>
+            <span style={{ opacity: 0.5 }}>·</span>
+            <span style={{ color: "#e2e8f0", fontWeight: 700 }}>{eligibleParticipants.length} Eligible</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Top Prize Picker Bar (Above Stage — auto-hides once a prize is selected) */}
       {prizePickerOpen && phase !== "spinning" && phase !== "suspense" && (
@@ -978,51 +1111,29 @@ export default function StageRaffle3D() {
           pointerEvents: "none",
         }}
       >
-        {/* Active Prize Pill (click to open top prize selector; hides automatically when chosen) */}
-        <button
-          type="button"
-          onClick={() => {
-            if (phase !== "spinning" && phase !== "suspense") {
-              setPrizePickerOpen((o) => !o);
-            }
-          }}
+        {/* Active Prize Pill (clean broadcast look — no Change badge) */}
+        <div
           style={{
-            pointerEvents: phase === "spinning" || phase === "suspense" ? "none" : "auto",
             background: "rgba(6, 17, 34, 0.82)",
             border: "1.5px solid rgba(251, 191, 36, 0.65)",
             borderRadius: "999px",
-            padding: "9px 22px",
+            padding: isFullscreen ? "12px 30px" : "9px 24px",
             marginBottom: "22px",
-            boxShadow: "0 0 30px rgba(251, 191, 36, 0.22)",
+            marginTop: isFullscreen ? "96px" : "0px",
+            boxShadow: "0 0 34px rgba(251, 191, 36, 0.25)",
             textAlign: "center",
-            cursor: "pointer",
             display: "inline-flex",
             alignItems: "center",
-            gap: "10px",
+            gap: "12px",
           }}
         >
-          <span style={{ fontSize: "0.76rem", fontWeight: 800, color: "#94a3b8", letterSpacing: "0.14em" }}>
+          <span style={{ fontSize: isFullscreen ? "0.9rem" : "0.76rem", fontWeight: 800, color: "#94a3b8", letterSpacing: "0.14em" }}>
             NOW DRAWING FOR
           </span>
-          <span style={{ fontSize: "1.15rem", fontWeight: 900, color: "#fde68a", letterSpacing: "0.03em" }}>
+          <span style={{ fontSize: isFullscreen ? "1.45rem" : "1.15rem", fontWeight: 900, color: "#fde68a", letterSpacing: "0.03em" }}>
             {activePrizeLabel}
           </span>
-          {phase !== "spinning" && phase !== "suspense" && (
-            <span
-              style={{
-                fontSize: "0.7rem",
-                fontWeight: 800,
-                color: "#03131f",
-                background: "#4EB1CB",
-                borderRadius: "999px",
-                padding: "2px 9px",
-                whiteSpace: "nowrap",
-              }}
-            >
-              Change
-            </span>
-          )}
-        </button>
+        </div>
 
         {/* Loading / Error */}
         {loading ? (
@@ -1032,32 +1143,34 @@ export default function StageRaffle3D() {
         ) : loadError ? (
           <div style={{ fontSize: "1rem", fontWeight: 700, color: "#fca5a5" }}>{loadError}</div>
         ) : phase === "idle" ? (
-          <div style={{ textAlign: "center", pointerEvents: "auto" }}>
-            <button
-              type="button"
-              onClick={handleStartDraw}
-              disabled={eligibleParticipants.length === 0}
-              style={{
-                background: "linear-gradient(135deg, #f59e0b 0%, #fbbf24 50%, #d97706 100%)",
-                color: "#09111f",
-                border: "2px solid #fef08a",
-                borderRadius: "999px",
-                padding: "18px 46px",
-                fontSize: "1.35rem",
-                fontWeight: 900,
-                letterSpacing: "0.06em",
-                cursor: eligibleParticipants.length === 0 ? "not-allowed" : "pointer",
-                boxShadow: "0 0 45px rgba(251, 191, 36, 0.45), 0 12px 30px rgba(0,0,0,0.45)",
-                opacity: eligibleParticipants.length === 0 ? 0.5 : 1,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {eligibleParticipants.length === 0 ? "ALL MEMBERS DRAWN" : "DRAW WINNER"}
-            </button>
-            <div style={{ marginTop: "12px", fontSize: "0.82rem", color: "#94a3b8", fontWeight: 600 }}>
-              Press Spacebar to spin · Press B for Christmas music · Press F for Fullscreen
+          !isFullscreen ? (
+            <div style={{ textAlign: "center", pointerEvents: "auto" }}>
+              <button
+                type="button"
+                onClick={handleStartDraw}
+                disabled={eligibleParticipants.length === 0}
+                style={{
+                  background: "linear-gradient(135deg, #f59e0b 0%, #fbbf24 50%, #d97706 100%)",
+                  color: "#09111f",
+                  border: "2px solid #fef08a",
+                  borderRadius: "999px",
+                  padding: "18px 46px",
+                  fontSize: "1.35rem",
+                  fontWeight: 900,
+                  letterSpacing: "0.06em",
+                  cursor: eligibleParticipants.length === 0 ? "not-allowed" : "pointer",
+                  boxShadow: "0 0 45px rgba(251, 191, 36, 0.45), 0 12px 30px rgba(0,0,0,0.45)",
+                  opacity: eligibleParticipants.length === 0 ? 0.5 : 1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {eligibleParticipants.length === 0 ? "ALL MEMBERS DRAWN" : "DRAW WINNER"}
+              </button>
+              <div style={{ marginTop: "12px", fontSize: "0.8rem", color: "#94a3b8", fontWeight: 600 }}>
+                Shortcuts: Space Draw · C Category · P Prizes · B Music · M Mute · W Winners · F Fullscreen
+              </div>
             </div>
-          </div>
+          ) : null
         ) : phase === "spinning" || phase === "suspense" ? (
           <div
             style={{
@@ -1196,42 +1309,44 @@ export default function StageRaffle3D() {
                 </span>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  onClick={handleConfirmWinner}
-                  style={{
-                    background: "linear-gradient(135deg, #4EB1CB 0%, #0e7490 100%)",
-                    color: "#ffffff",
-                    border: "none",
-                    borderRadius: "12px",
-                    padding: "13px 28px",
-                    fontSize: "0.98rem",
-                    fontWeight: 800,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  Confirm Winner &amp; Next Draw
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRedrawNotPresent}
-                  style={{
-                    background: "rgba(255,255,255,0.1)",
-                    color: "#e2e8f0",
-                    border: "1px solid rgba(255,255,255,0.25)",
-                    borderRadius: "12px",
-                    padding: "13px 22px",
-                    fontSize: "0.92rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  Skip (Not Present)
-                </button>
-              </div>
+              {!isFullscreen && (
+                <div style={{ display: "flex", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={handleConfirmWinner}
+                    style={{
+                      background: "linear-gradient(135deg, #4EB1CB 0%, #0e7490 100%)",
+                      color: "#ffffff",
+                      border: "none",
+                      borderRadius: "12px",
+                      padding: "13px 28px",
+                      fontSize: "0.98rem",
+                      fontWeight: 800,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    Confirm Winner &amp; Next Draw (Enter)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRedrawNotPresent}
+                    style={{
+                      background: "rgba(255,255,255,0.1)",
+                      color: "#e2e8f0",
+                      border: "1px solid rgba(255,255,255,0.25)",
+                      borderRadius: "12px",
+                      padding: "13px 22px",
+                      fontSize: "0.92rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    Skip / Not Present (S)
+                  </button>
+                </div>
+              )}
             </div>
           )
         )}

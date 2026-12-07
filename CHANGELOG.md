@@ -1,3 +1,10 @@
+## [v2.109.2] — 2026-12-07
+### Improved
+- **Clean Broadcast Fullscreen Mode & Keyboard Shortcuts (`components/raffle/StageRaffle3D.tsx`)**:
+  - Removed the `Change` badge from the `NOW DRAWING FOR` prize pill and added a dedicated **`Prizes (P)`** button to the top navigation bar.
+  - Entering Fullscreen (`F` or Fullscreen button) now hides all navigation controls, action buttons, and hints for a pure broadcast LED-wall look — displaying only the centered **HGF Thanksgiving Party Special / Grand Stage Raffle** title, active category subtitle (**All Active Members**, **Adults Only**, **Youth Only**, or **Kids Only**), the clean `NOW DRAWING FOR` prize banner, and the 3D orbiting names.
+  - Added full silent stage keyboard shortcuts: `Space` (Draw), `Enter` (Confirm Winner), `S` (Skip / Not Present), `C` (Cycle Category), `P` (Toggle Prizes), `W` (Winners List), `B` (Christmas Music), `M` (Mute), `F` (Fullscreen), `Esc` (Close popovers).
+
 ## [v2.109.1] — 2026-12-07
 ### Improved
 - **Joyful Christmas Music, Top Auto-Hide Prize Picker & Password-Protected Reset (`lib/raffleAudio.ts`, `components/raffle/StageRaffle3D.tsx`)**:
