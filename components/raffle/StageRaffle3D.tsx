@@ -763,7 +763,7 @@ export default function StageRaffle3D() {
                 HGF Thanksgiving Party Special
               </div>
               <div style={{ fontSize: "1.05rem", fontWeight: 800, color: "#ffffff" }}>
-                Grand Stage Raffle · {eligibleParticipants.length} Eligible Active
+                Thanksgiving Raffle · {eligibleParticipants.length} Eligible Active
               </div>
             </div>
           </div>
@@ -992,7 +992,7 @@ export default function StageRaffle3D() {
               textShadow: "0 6px 28px rgba(0,0,0,0.7)",
             }}
           >
-            Grand Stage Raffle
+            Thanksgiving Raffle
           </div>
           <div
             style={{

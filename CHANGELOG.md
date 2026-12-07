@@ -1,3 +1,8 @@
+## [v2.109.5] — 2026-12-07
+### Changed
+- **Raffle Title Updated (`components/raffle/StageRaffle3D.tsx`, `app/raffle/page.tsx`)**:
+  - Renamed the raffle stage title from **Grand Stage Raffle** to **Thanksgiving Raffle** in both fullscreen broadcast mode and the operator header.
+
 ## [v2.109.4] — 2026-12-07
 ### Improved
 - **Seamless Christmas Music Auto-Pause & Resume (`lib/raffleAudio.ts`, `components/raffle/StageRaffle3D.tsx`)**:
