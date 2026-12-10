@@ -10,8 +10,28 @@ interface RaffleParticipant {
   firstName: string;
   lastName: string;
   fullName: string;
+  memberType: string;
   ageGroup: string;
+  ministries: string[];
+  ministriesText: string;
   profilePicture: string | null;
+  attendanceDate: string;
+}
+
+interface AttendanceEventOption {
+  id: number;
+  title: string;
+  eventDate: string;
+  eventType: string;
+  attendeeCount: number;
+}
+
+interface AttendanceSourceInfo {
+  eventId: number | null;
+  eventTitle: string;
+  eventDate: string;
+  todayISO: string;
+  isDemoFallback: boolean;
 }
 
 interface WinnerRecord {
@@ -19,6 +39,14 @@ interface WinnerRecord {
   participant: RaffleParticipant;
   prize: string;
   drawnAt: string;
+}
+
+function escapeCsvField(val: string): string {
+  const s = String(val ?? "");
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
 }
 
 type PoolFilter = "all" | "Adult" | "Youth" | "Kids";
@@ -86,9 +114,13 @@ function createNameCardTexture(name: string, accent: string): THREE.CanvasTextur
 export default function StageRaffle3D() {
   const router = useRouter();
 
-  // Participants & pool state
+  // Participants & attendance source state
   const [allParticipants, setAllParticipants] = useState<RaffleParticipant[]>([]);
   const [counts, setCounts] = useState({ all: 0, adult: 0, youth: 0, kids: 0 });
+  const [eventOptions, setEventOptions] = useState<AttendanceEventOption[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<string>("auto");
+  const [sourceInfo, setSourceInfo] = useState<AttendanceSourceInfo | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [poolFilter, setPoolFilter] = useState<PoolFilter>("all");
@@ -163,21 +195,49 @@ export default function StageRaffle3D() {
     };
   }, []);
 
-  // Load active participants from Admin Analytics API
-  useEffect(() => {
-    fetch("/api/admin/raffle/participants")
-      .then((r) => r.json())
-      .then((data) => {
+  // Load present attendees from Attendance API (auto: Today if check-ins exist, else latest Sunday for demo)
+  const fetchAttendees = useCallback(
+    async (eventIdChoice: string, silent = false) => {
+      if (!silent) setSyncing(true);
+      try {
+        const url =
+          eventIdChoice && eventIdChoice !== "auto"
+            ? `/api/raffle/participants?eventId=${encodeURIComponent(eventIdChoice)}`
+            : "/api/raffle/participants";
+        const res = await fetch(url, { cache: "no-store" });
+        const data = await res.json();
         if (data?.success && Array.isArray(data.participants)) {
           setAllParticipants(data.participants);
           if (data.counts) setCounts(data.counts);
+          if (Array.isArray(data.events)) setEventOptions(data.events);
+          if (data.source) setSourceInfo(data.source);
+          setLoadError("");
         } else {
-          setLoadError(data?.error || "Failed to load active members.");
+          setLoadError(data?.error || "Failed to load attendance list.");
         }
-      })
-      .catch(() => setLoadError("Network error loading active members."))
-      .finally(() => setLoading(false));
-  }, []);
+      } catch {
+        setLoadError("Network error loading attendance list.");
+      } finally {
+        setLoading(false);
+        setSyncing(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    fetchAttendees(selectedEventId, false);
+  }, [selectedEventId, fetchAttendees]);
+
+  // Live background sync every 20s while idle so newly checked-in Sunday attendees join automatically
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (phaseRef.current === "idle" && typeof document !== "undefined" && document.visibilityState === "visible") {
+        fetchAttendees(selectedEventId, true);
+      }
+    }, 20000);
+    return () => window.clearInterval(timer);
+  }, [selectedEventId, fetchAttendees]);
 
   // Eligible participants based on filter + not already won/skipped
   const eligibleParticipants = useMemo(() => {
@@ -197,7 +257,7 @@ export default function StageRaffle3D() {
         ? "Youth Only"
         : poolFilter === "Kids"
           ? "Kids Only"
-          : "All Active Members";
+          : "All Present Attendees";
 
   const cycleCategory = useCallback(() => {
     if (phase === "spinning" || phase === "suspense") return;
@@ -687,12 +747,89 @@ export default function StageRaffle3D() {
     const text = winnersHistory
       .slice()
       .reverse()
-      .map((w, i) => `${i + 1}. ${w.participant.fullName} — ${w.prize} (${w.drawnAt})`)
+      .map(
+        (w, i) =>
+          `${i + 1}. ${w.participant.fullName} (${w.participant.memberType || "Member"} · ${w.participant.ageGroup}${
+            w.participant.ministriesText && w.participant.ministriesText !== "None"
+              ? ` · ${w.participant.ministriesText}`
+              : ""
+          }) — ${w.prize} (${w.drawnAt})`
+      )
       .join("\n");
     navigator.clipboard?.writeText(text).then(() => {
       setCopiedList(true);
       window.setTimeout(() => setCopiedList(false), 2000);
     });
+  };
+
+  const handleExportAttendeesCsv = () => {
+    const winnerByMemberId = new Map<number, WinnerRecord>();
+    winnersHistory.forEach((w) => winnerByMemberId.set(w.participant.id, w));
+
+    const header = [
+      "Full Name",
+      "Type",
+      "Age Group",
+      "Ministry",
+      "Event",
+      "Attendance Date",
+      "Raffle Status",
+      "Prize Won",
+    ];
+
+    const rows = allParticipants.map((p) => {
+      const win = winnerByMemberId.get(p.id);
+      const status = win ? "Won" : skippedIds.has(p.id) ? "Skipped" : "Eligible";
+      return [
+        p.fullName,
+        p.memberType || "Family Member",
+        p.ageGroup || "Adult",
+        p.ministriesText || "None",
+        sourceInfo?.eventTitle || "Sunday Service",
+        p.attendanceDate || sourceInfo?.eventDate || "",
+        status,
+        win ? win.prize : "",
+      ].map(escapeCsvField);
+    });
+
+    const csv = "\uFEFF" + [header.map(escapeCsvField).join(","), ...rows.map((r) => r.join(","))].join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `hgf-raffle-attendees-${sourceInfo?.eventDate || "list"}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportWinnersCsv = () => {
+    const header = ["#", "Full Name", "Type", "Age Group", "Ministry", "Prize Won", "Time Drawn"];
+    const rows = winnersHistory
+      .slice()
+      .reverse()
+      .map((w, idx) =>
+        [
+          String(idx + 1),
+          w.participant.fullName,
+          w.participant.memberType || "Family Member",
+          w.participant.ageGroup || "Adult",
+          w.participant.ministriesText || "None",
+          w.prize,
+          w.drawnAt,
+        ].map(escapeCsvField)
+      );
+    const csv = "\uFEFF" + [header.map(escapeCsvField).join(","), ...rows.map((r) => r.join(","))].join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `hgf-raffle-winners-${sourceInfo?.eventDate || "list"}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -739,11 +876,11 @@ export default function StageRaffle3D() {
             flexWrap: "wrap",
           }}
         >
-          {/* Left: Back + Title */}
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          {/* Left: Back + Title + Attendance Event Selector */}
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
             <button
               type="button"
-              onClick={() => router.push("/admin")}
+              onClick={() => router.push("/")}
               style={{
                 background: "rgba(255,255,255,0.1)",
                 color: "#e2e8f0",
@@ -756,16 +893,64 @@ export default function StageRaffle3D() {
                 whiteSpace: "nowrap",
               }}
             >
-              ← Admin
+              ← Home
             </button>
             <div>
-              <div style={{ fontSize: "0.72rem", fontWeight: 800, color: "#fbbf24", letterSpacing: "0.12em", textTransform: "uppercase" }}>
+              <div style={{ fontSize: "0.7rem", fontWeight: 800, color: "#fbbf24", letterSpacing: "0.12em", textTransform: "uppercase" }}>
                 HGF Thanksgiving Party Special
+                {sourceInfo?.isDemoFallback ? " · Demo (Prev Sunday)" : " · Live Attendance"}
               </div>
-              <div style={{ fontSize: "1.05rem", fontWeight: 800, color: "#ffffff" }}>
-                Thanksgiving Raffle · {eligibleParticipants.length} Eligible Active
+              <div style={{ fontSize: "1rem", fontWeight: 800, color: "#ffffff" }}>
+                Thanksgiving Raffle · {eligibleParticipants.length} Present Eligible
               </div>
             </div>
+
+            {/* Attendance Date/Event Picker */}
+            {eventOptions.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <select
+                  value={selectedEventId === "auto" ? String(sourceInfo?.eventId || "auto") : selectedEventId}
+                  disabled={phase === "spinning" || phase === "suspense"}
+                  onChange={(e) => setSelectedEventId(e.target.value)}
+                  aria-label="Select Attendance Event"
+                  style={{
+                    background: "rgba(15, 23, 42, 0.85)",
+                    color: "#e2e8f0",
+                    border: "1px solid rgba(78, 177, 203, 0.45)",
+                    borderRadius: "9px",
+                    padding: "6px 10px",
+                    fontSize: "0.76rem",
+                    fontWeight: 700,
+                    outline: "none",
+                    maxWidth: "240px",
+                  }}
+                >
+                  {eventOptions.map((ev) => (
+                    <option key={ev.id} value={String(ev.id)} style={{ background: "#0b192c", color: "#ffffff" }}>
+                      {ev.eventDate} · {ev.title.slice(0, 26)} ({ev.attendeeCount})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => fetchAttendees(selectedEventId, false)}
+                  disabled={syncing || phase === "spinning" || phase === "suspense"}
+                  style={{
+                    background: "rgba(78, 177, 203, 0.18)",
+                    color: "#a5f3fc",
+                    border: "1px solid rgba(78, 177, 203, 0.4)",
+                    borderRadius: "9px",
+                    padding: "6px 10px",
+                    fontSize: "0.74rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {syncing ? "Syncing..." : "Sync"}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Right: Prizes + Pool Filter + Audio + Winners + Fullscreen */}
@@ -896,6 +1081,26 @@ export default function StageRaffle3D() {
               }}
             >
               {muted ? "Muted" : "Sound ON"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportAttendeesCsv}
+              disabled={allParticipants.length === 0}
+              style={{
+                background: "rgba(16, 185, 129, 0.18)",
+                color: "#6ee7b7",
+                border: "1px solid rgba(16, 185, 129, 0.42)",
+                borderRadius: "10px",
+                padding: "7px 12px",
+                fontSize: "0.76rem",
+                fontWeight: 800,
+                cursor: allParticipants.length === 0 ? "not-allowed" : "pointer",
+                opacity: allParticipants.length === 0 ? 0.5 : 1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Export CSV
             </button>
 
             <button
@@ -1318,7 +1523,20 @@ export default function StageRaffle3D() {
                 {currentWinner.fullName}
               </div>
 
-              <div style={{ display: "inline-flex", alignItems: "center", gap: "10px", marginBottom: "26px" }}>
+              <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
+                <span
+                  style={{
+                    background: "rgba(255, 255, 255, 0.12)",
+                    border: "1px solid rgba(255, 255, 255, 0.25)",
+                    color: "#e2e8f0",
+                    borderRadius: "999px",
+                    padding: "5px 14px",
+                    fontSize: "0.82rem",
+                    fontWeight: 700,
+                  }}
+                >
+                  {currentWinner.memberType || "Family Member"}
+                </span>
                 <span
                   style={{
                     background: "rgba(78, 177, 203, 0.22)",
@@ -1326,7 +1544,7 @@ export default function StageRaffle3D() {
                     color: "#a5f3fc",
                     borderRadius: "999px",
                     padding: "5px 14px",
-                    fontSize: "0.85rem",
+                    fontSize: "0.82rem",
                     fontWeight: 800,
                   }}
                 >
@@ -1339,13 +1557,22 @@ export default function StageRaffle3D() {
                     color: "#fde68a",
                     borderRadius: "999px",
                     padding: "5px 16px",
-                    fontSize: "0.9rem",
+                    fontSize: "0.88rem",
                     fontWeight: 800,
                   }}
                 >
                   Won: {activePrizeLabel}
                 </span>
               </div>
+
+              {currentWinner.ministriesText && currentWinner.ministriesText !== "None" && (
+                <div style={{ fontSize: "0.85rem", color: "#94d2e8", fontWeight: 600, marginBottom: "22px" }}>
+                  {currentWinner.ministriesText}
+                </div>
+              )}
+              {(!currentWinner.ministriesText || currentWinner.ministriesText === "None") && (
+                <div style={{ height: "14px" }} />
+              )}
 
               {!isFullscreen && (
                 <div style={{ display: "flex", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
@@ -1421,23 +1648,42 @@ export default function StageRaffle3D() {
               </h3>
               <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                 {winnersHistory.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleCopyWinnersList}
-                    style={{
-                      background: "rgba(78, 177, 203, 0.2)",
-                      color: "#a5f3fc",
-                      border: "1px solid rgba(78, 177, 203, 0.4)",
-                      borderRadius: "8px",
-                      padding: "5px 10px",
-                      fontSize: "0.74rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {copiedList ? "Copied!" : "Copy List"}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleExportWinnersCsv}
+                      style={{
+                        background: "rgba(16, 185, 129, 0.2)",
+                        color: "#6ee7b7",
+                        border: "1px solid rgba(16, 185, 129, 0.4)",
+                        borderRadius: "8px",
+                        padding: "5px 10px",
+                        fontSize: "0.74rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyWinnersList}
+                      style={{
+                        background: "rgba(78, 177, 203, 0.2)",
+                        color: "#a5f3fc",
+                        border: "1px solid rgba(78, 177, 203, 0.4)",
+                        borderRadius: "8px",
+                        padding: "5px 10px",
+                        fontSize: "0.74rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {copiedList ? "Copied!" : "Copy"}
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -1477,14 +1723,19 @@ export default function StageRaffle3D() {
                       </strong>
                       <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>{w.drawnAt}</span>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "4px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "4px", gap: "8px" }}>
                       <span style={{ fontSize: "0.78rem", color: "#fde68a", fontWeight: 700 }}>
                         {w.prize}
                       </span>
                       <span style={{ fontSize: "0.7rem", color: "#94d2e8", fontWeight: 600 }}>
-                        {w.participant.ageGroup}
+                        {w.participant.memberType || "Member"} · {w.participant.ageGroup}
                       </span>
                     </div>
+                    {w.participant.ministriesText && w.participant.ministriesText !== "None" && (
+                      <div style={{ fontSize: "0.68rem", color: "#94a3b8", marginTop: "3px" }}>
+                        {w.participant.ministriesText}
+                      </div>
+                    )}
                   </div>
                 ))
               )}

@@ -1,3 +1,11 @@
+## [v2.110.0] — 2026-12-10
+### Added / Changed
+- **Public Attendance-Driven Thanksgiving Raffle & CSV Export (`app/raffle/page.tsx`, `app/api/raffle/participants/route.ts`, `components/raffle/StageRaffle3D.tsx`)**:
+  - Made `/raffle` publicly accessible (no login required) so the link can be shared directly with the stage host.
+  - Added public `GET /api/raffle/participants` pulling attendees checked in via the Attendance app (`attendance_records`) — automatically selecting Today's live check-ins on event day (with 20s background auto-sync + manual `Sync` button), and automatically falling back to the latest Sunday Service with check-ins (`Dec 6, 2026 · Change Your Focus` — 60 attendees) for demo/testing, plus an event selector dropdown to switch between Sundays.
+  - Enriched every participant with **Type** (`Family Member` / `Growing Friend` / `New Friend`), **Age Group** (`Adult` / `Youth` / `Kids`), and active **Ministries**, displayed on the winner reveal card and Winners drawer.
+  - Added **`Export CSV`** in the top bar (downloads full attendees list with `Full Name, Type, Age Group, Ministry, Event, Attendance Date, Raffle Status, Prize Won`) and **`CSV`** export in the Winners drawer.
+
 ## [v2.109.6] — 2026-12-07
 ### Fixed
 - **Password Reset & Login Resilience (`lib/passwordVerify.ts`, `lib/auth.ts`, `app/api/mobile/login/route.ts`, `app/api/members/[id]/reset-password/route.ts`, `app/(public)/login/page.tsx`)**:
